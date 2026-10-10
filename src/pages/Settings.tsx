@@ -248,7 +248,7 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" description="Shop details, loyalty, offers and connected hardware." />
-      <motion.div variants={stagger.container} initial="hidden" animate="show" className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      <motion.div variants={stagger.container} initial="hidden" animate="show" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         <div className="space-y-4"><ShopProfile /></div>
         <div className="space-y-4"><Offers /><Appearance /></div>
         <div className="lg:col-span-2"><Hardware /></div>

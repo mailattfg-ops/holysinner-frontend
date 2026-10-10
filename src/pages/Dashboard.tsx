@@ -29,6 +29,8 @@ const greeting = (h: number) => (h < 12 ? 'Good morning' : h < 17 ? 'Good aftern
 
 export default function DashboardPage() {
   const user = useCurrentUser()
+  // profit is owner/finance-level info; cashiers & buyers only see sales
+  const seesProfit = user.modules.includes('finance') || user.modules.includes('investors')
   const sales = useStore((s) => s.sales)
   const expenses = useStore((s) => s.expenses)
   const salaryPayments = useStore((s) => s.salaryPayments)
@@ -104,7 +106,7 @@ export default function DashboardPage() {
         <StatCard index={0} accent label="Today's sales" value={t.revenue} format={inrShort} delta={pctDelta(t.revenue, k.today.prev.revenue)} icon={IndianRupee} hint="vs yesterday" />
         <StatCard index={1} label="This week" value={k.week.cur.revenue} format={inrShort} delta={pctDelta(k.week.cur.revenue, k.week.prev.revenue)} icon={CalendarRange} hint="vs last week" />
         <StatCard index={2} label="This month" value={k.month.cur.revenue} format={inrShort} delta={pctDelta(k.month.cur.revenue, k.month.prev.revenue)} icon={Coins} hint="vs last month" />
-        <StatCard index={3} label="Net profit (MTD)" value={k.profit.netProfit} format={inrShort} delta={pctDelta(k.profit.netProfit, k.prevProfit.netProfit)} icon={Wallet} hint="after all costs" />
+        {seesProfit && <StatCard index={3} label="Net profit (MTD)" value={k.profit.netProfit} format={inrShort} delta={pctDelta(k.profit.netProfit, k.prevProfit.netProfit)} icon={Wallet} hint="after all costs" />}
         <StatCard index={4} label="Avg bill today" value={t.avg} format={(n) => inr(n)} delta={pctDelta(t.avg, k.today.prev.avg)} icon={ReceiptText} hint={`${t.bills} bills`} />
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.25 }}>
           <Card className="chrome-border h-full py-4">

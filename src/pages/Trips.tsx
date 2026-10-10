@@ -75,7 +75,7 @@ export default function TripsPage() {
         {!list.length ? (
           <Card><EmptyState icon={Plane} title="No trips yet" hint="Plan a buying trip to start tracking advances and expenses." /></Card>
         ) : (
-          <motion.div variants={stagger.container} initial="hidden" animate="show" className="grid content-start gap-3 sm:grid-cols-2">
+          <motion.div variants={stagger.container} initial="hidden" animate="show" className="grid grid-cols-1 content-start gap-3 sm:grid-cols-2">
             {list.map((t) => {
               const c = tripCost(t)
               const u = uMap.get(t.staffId)

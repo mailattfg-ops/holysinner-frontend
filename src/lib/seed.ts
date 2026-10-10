@@ -209,7 +209,7 @@ export function buildSeed(now = Date.now()): SeedData {
   for (const v of variants) vByProduct.set(v.productId, [...(vByProduct.get(v.productId) ?? []), v])
 
   // --- customers
-  const customers: Customer[] = Array.from({ length: 160 }, (_, i) => {
+  const customers: Customer[] = Array.from({ length: 1400 }, (_, i) => {
     const name = `${pick(FIRST)} ${pick(LAST)}`
     return {
       id: `c${i + 1}`, name, phone: `9${int(400000000, 999999999)}`,
@@ -219,7 +219,7 @@ export function buildSeed(now = Date.now()): SeedData {
     }
   })
   // a handful of loyal regulars get picked far more often
-  const regulars = customers.slice(0, 25)
+  const regulars = customers.slice(0, 40)
 
   // --- sales over 180 days
   const sales: Sale[] = []
@@ -259,7 +259,7 @@ export function buildSeed(now = Date.now()): SeedData {
         if (items.some((it) => it.variantId === v.id)) continue
         items.push({ variantId: v.id, productId: p.id, name: p.name, size: v.size, color: v.color, qty: r() < 0.9 ? 1 : 2, price: p.price, cost: p.cost, gstRate: gstRateFor(p.price) })
       }
-      const customer = channel === 'online' || r() < 0.68 ? (r() < 0.4 ? pick(regulars) : pick(customers)) : undefined
+      const customer = channel === 'online' || r() < 0.6 ? (r() < 0.15 ? pick(regulars) : pick(customers)) : undefined
       const shipState = channel === 'online' ? pick(ONLINE_STATES) : 'Kerala'
       const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0)
       const offer = r() < 0.18 ? OFFERS.find((o) => o.active && subtotal >= o.minBill && r() < 0.6) : undefined
@@ -348,6 +348,25 @@ export function buildSeed(now = Date.now()): SeedData {
       paid: d < 20 && r() < 0.6 ? Math.round(total * 0.5) : total, tripId: trip?.id, channel: r() < 0.8 ? 'store' : 'online',
     })
   }
+
+  // every trip that happened brings back a lot from that state's supplier
+  for (const t of trips.filter((x) => x.status !== 'planned')) {
+    const sup = SUPPLIERS.find((s) => s.state === t.state)
+    const prods = products.filter((p) => p.supplierId === sup?.id)
+    if (!sup || !prods.length) continue
+    const items = Array.from({ length: int(4, 8) }, () => {
+      const p = pick(prods)
+      return { variantId: pick(vByProduct.get(p.id)!).id, qty: int(10, 30), cost: p.cost }
+    })
+    const total = items.reduce((s, i) => s + i.qty * i.cost, 0)
+    const date = Math.min(new Date(t.endDate).getTime(), now - 3600000)
+    purchases.push({
+      id: `pu${purchases.length + 1}`, billNo: `${sup.city.slice(0, 3).toUpperCase()}/${int(1000, 9999)}`,
+      date: iso(date), supplierId: sup.id, items, total,
+      paid: t.status === 'ongoing' ? Math.round(total * 0.4) : total, tripId: t.id, channel: 'store',
+    })
+  }
+  purchases.sort((a, b) => a.date.localeCompare(b.date))
 
   // --- expenses & salaries, monthly
   const expenses: Expense[] = []

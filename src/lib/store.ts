@@ -240,7 +240,7 @@ export const useStore = create<State>()(
 
       resetDemo: () => set({ ...initial() }),
     }),
-    { name: 'holysinner-erp', version: 2 },
+    { name: 'holysinner-erp', version: 4 },
   ),
 )
 

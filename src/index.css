@@ -155,9 +155,9 @@
   .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 }
 
-/* thermal receipt printing: only the #print-root is printed */
+/* printing: every print root is portalled to <body>; drop everything else so no blank pages */
 @media print {
-  body * { visibility: hidden !important; }
-  #print-root, #print-root * { visibility: visible !important; }
-  #print-root { position: absolute; left: 0; top: 0; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block !important; }
+  body { background: #fff !important; }
 }
