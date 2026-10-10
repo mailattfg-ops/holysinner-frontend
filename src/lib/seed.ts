@@ -198,9 +198,9 @@ export function buildSeed(now = Date.now()): SeedData {
         id: `${prefix}-${String(i + 1).padStart(3, '0')}-${color.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()}-${size.replace(/\s/g, '')}`,
         productId: id, size, color,
         barcode: ean13(`890${String(4821).padStart(4, '0')}${String(bc).padStart(5, '0')}`),
-        stockOffline: deadish ? int(6, 18) : r() < 0.08 ? int(0, 2) : int(3, 22),
-        stockOnline: deadish ? int(2, 8) : r() < 0.1 ? 0 : int(1, 10),
-        reorderLevel: size === 'M' || size === 'L' || size === '32' || size === 'UK 8' ? 5 : 3,
+        stockOffline: deadish ? int(6, 18) : r() < 0.08 ? int(0, 2) : int(2, 4 + Math.round(6 * (1 - pop))),
+        stockOnline: deadish ? int(2, 8) : r() < 0.1 ? 0 : int(1, 4),
+        reorderLevel: size === 'M' || size === 'L' || size === '32' || size === 'UK 8' ? 3 : 2,
       })
     }
   })
@@ -376,7 +376,7 @@ export function buildSeed(now = Date.now()): SeedData {
   }))
 
   const audit: AuditEntry[] = [
-    { id: 'a1', date: iso(now - 3600000 * 2), userId: 'u3', action: 'Bill created', detail: sales.at(-1)!.invoiceNo },
+    { id: 'a1', date: iso(now - 3600000 * 2), userId: 'u3', action: 'Bill created', detail: sales.findLast((x) => x.channel === 'store')!.invoiceNo },
     { id: 'a2', date: iso(now - 3600000 * 5), userId: 'u5', action: 'Purchase entry', detail: purchases.at(-1)!.billNo },
     { id: 'a3', date: iso(now - DAY), userId: 'u1', action: 'Access changed', detail: 'Rahul Das: + Customers' },
     { id: 'a4', date: iso(now - DAY * 1.3), userId: 'u2', action: 'Stock transfer', detail: '6 pcs Store → Online' },
