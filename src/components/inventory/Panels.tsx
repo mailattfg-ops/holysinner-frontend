@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeftRight, ArrowRight, CheckCircle2, Info, PackagePlus, Plus, Tag } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -22,10 +23,11 @@ export function LowStock({ variants, products }: { variants: Variant[]; products
 
   if (!low.length) return <EmptyState icon={CheckCircle2} title="All stocked up" hint="No variant is at or below its reorder level." />
 
-  const move = (v: Variant, from: 'store' | 'online', n: number) => {
-    useStore.getState().transferStock(v.id, n, from)
-    toast.success(`Moved ${n} pcs ${from === 'store' ? 'Store → Online' : 'Online → Store'}`, { description: v.id })
-  }
+  const move = (v: Variant, from: 'store' | 'online', n: number) =>
+    useStore.getState().transferStock(v.id, n, from).then(
+      () => toast.success(`Moved ${n} pcs ${from === 'store' ? 'Store → Online' : 'Online → Store'}`, { description: v.id }),
+      (e) => toast.error('Stock not moved', { description: errorMessage(e) }),
+    )
 
   return (
     <div className="grid gap-3">
@@ -95,10 +97,14 @@ export function DeadStock({ rows, days }: { rows: DeadRow[]; days: number }) {
   const total = rows.reduce((t, r) => t + r.value, 0)
   const max = Math.max(1, ...rows.map((r) => r.value))
 
-  const clearance = () => {
-    useStore.getState().upsertOffer({ code: 'CLEAR30', type: 'percent', value: 30, minBill: 0, active: true, description: 'Clearance on dead stock' })
-    useStore.getState().log('Offer created', 'CLEAR30 · 30% clearance on dead stock')
-    toast.success('Clearance offer CLEAR30 is live', { description: '30% off, no minimum bill — apply it at POS.' })
+  const clearance = async () => {
+    try {
+      await useStore.getState().upsertOffer({ code: 'CLEAR30', type: 'percent', value: 30, minBill: 0, active: true, description: 'Clearance on dead stock' })
+      useStore.getState().log('Offer created', 'CLEAR30 · 30% clearance on dead stock')
+      toast.success('Clearance offer CLEAR30 is live', { description: '30% off, no minimum bill — apply it at POS.' })
+    } catch (e) {
+      toast.error('Offer not saved', { description: errorMessage(e) })
+    }
   }
 
   return (

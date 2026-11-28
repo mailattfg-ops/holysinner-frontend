@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Area, AreaChart } from 'recharts'
 import { Pencil, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -153,9 +154,11 @@ export function HoldersOverview({ rows, netProfit, periodLabel, canEdit }: { row
   )
 }
 
-function EditShares({ holders }: { holders: User[] }) {
-  const updateUser = useStore((s) => s.updateUser)
-  const log = useStore((s) => s.log)
+// Current holders plus any Investor without a share yet, so a newly added investor can be given one here.
+function EditShares({ holders: current }: { holders: User[] }) {
+  const setShares = useStore((s) => s.setShares)
+  const users = useStore((s) => s.users)
+  const holders = useMemo(() => [...current, ...users.filter((u) => u.role === 'Investor' && u.active !== false && !current.some((h) => h.id === u.id))], [current, users])
   const [open, setOpen] = useState(false)
   const [vals, setVals] = useState<Record<string, string>>({})
   const reset = () => setVals(Object.fromEntries(holders.map((h) => [h.id, String(h.sharePct ?? 0)])))
@@ -163,11 +166,15 @@ function EditShares({ holders }: { holders: User[] }) {
   const total = nums.reduce((t, n) => t + (Number.isFinite(n) ? n : 0), 0)
   const invalid = nums.some((n) => !Number.isFinite(n) || n < 0 || n > 100)
   const ok = !invalid && Math.abs(total - 100) < 0.001
-  const save = () => {
-    holders.forEach((h) => updateUser(h.id, { sharePct: Number(vals[h.id]) }))
-    log('Profit shares updated', holders.map((h) => `${h.name.split(' ')[0]} ${vals[h.id]}%`).join(', '))
-    toast.success('Profit-share split updated')
-    setOpen(false)
+  const save = async () => {
+    try {
+      // A holder set to 0% drops out of the split (the server only stores shares above 0).
+      await setShares(holders.map((h) => ({ userId: h.id, sharePct: Number(vals[h.id]) })).filter((x) => x.sharePct > 0))
+      toast.success('Profit-share split updated')
+      setOpen(false)
+    } catch (e) {
+      toast.error('Split not saved', { description: errorMessage(e) })
+    }
   }
   return (
     <Dialog open={open} onOpenChange={(o) => { if (o) reset(); setOpen(o) }}>

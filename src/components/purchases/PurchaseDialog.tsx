@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Barcode, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -64,25 +65,38 @@ export function PurchaseDialog({ open, onOpenChange, defaultTripId }: { open: bo
   }
   const patch = (key: number, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)))
 
-  const saveSupplier = () => {
+  const saveSupplier = async () => {
     if (!newSup?.name.trim() || !newSup.city.trim()) return toast.error('Supplier name and city are required')
-    const s = addSupplier({ ...newSup, name: newSup.name.trim(), city: newSup.city.trim(), gstin: newSup.gstin.toUpperCase() })
-    setSupplierId(s.id); setNewSup(null)
-    toast.success(`Supplier added: ${s.name}`)
+    try {
+      const s = await addSupplier({ ...newSup, name: newSup.name.trim(), city: newSup.city.trim(), gstin: newSup.gstin.toUpperCase() })
+      setSupplierId(s.id); setNewSup(null)
+      toast.success(`Supplier added: ${s.name}`)
+    } catch (e) {
+      toast.error('Supplier not added', { description: errorMessage(e) })
+    }
   }
 
-  const save = () => {
+  const [saving, setSaving] = useState(false) // one bill per tap, even while the server answers
+  const save = async () => {
+    if (saving) return
     const items = lines.filter((l) => l.qty > 0).map(({ variantId, qty, cost }) => ({ variantId, qty, cost }))
     if (!supplierId) return toast.error('Pick a supplier')
     if (!billNo.trim()) return toast.error('Enter the supplier bill number')
     if (!items.length) return toast.error('Add at least one item')
     const paidNow = Math.min(Math.max(0, Number(paid) || 0), total)
-    const p = addPurchase({ billNo: billNo.trim(), date: fromInput(date), supplierId, items, paid: paidNow, tripId: tripId || undefined, channel })
-    toast.success(`Stock updated: +${num(units)} units`, {
-      description: `${p.billNo} · ${inr(p.total)} into ${channel === 'store' ? 'Store' : 'Online'} stock`,
-      action: { label: 'Print labels', onClick: () => navigate('/barcodes') },
-    })
-    reset(); onOpenChange(false)
+    setSaving(true)
+    try {
+      const p = await addPurchase({ billNo: billNo.trim(), date: fromInput(date), supplierId, items, paid: paidNow, tripId: tripId || undefined, channel })
+      toast.success(`Stock updated: +${num(units)} units`, {
+        description: `${p.billNo} · ${inr(p.total)} into ${channel === 'store' ? 'Store' : 'Online'} stock`,
+        action: { label: 'Print labels', onClick: () => navigate('/barcodes') },
+      })
+      reset(); onOpenChange(false)
+    } catch (e) {
+      toast.error('Purchase not saved', { description: errorMessage(e) })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -234,7 +248,7 @@ export function PurchaseDialog({ open, onOpenChange, defaultTripId }: { open: bo
 
         <DialogFooter>
           <Button variant="outline" onClick={() => navigate('/barcodes')}><Barcode />Barcode labels</Button>
-          <Button onClick={save}>Save & update stock</Button>
+          <Button onClick={save} disabled={saving}>Save & update stock</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

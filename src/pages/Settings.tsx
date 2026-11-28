@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { printHtml } from '@/components/analytics/lib'
+import { errorMessage, serverMode } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { fAgo, fDateTime, inr } from '@/lib/format'
 import type { Offer, Settings } from '@/lib/types'
@@ -45,10 +46,10 @@ function ShopProfile() {
   const [f, setF] = useState<Settings>(settings)
   const text = (k: keyof Settings) => ({ id: `st-${k}`, value: String(f[k]), onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value })) })
   const num = (k: 'pointsPer100' | 'pointValue' | 'deadStockDays') => ({ id: `st-${k}`, type: 'number', min: 0, step: k === 'pointValue' ? 0.25 : 1, value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: Number(e.target.value) })) })
-  const save = (what: string, keys: (keyof Settings)[]) => {
-    updateSettings(Object.fromEntries(keys.map((k) => [k, f[k]])))
-    toast.success(`${what} saved`)
-  }
+  const save = (what: string, keys: (keyof Settings)[]) => updateSettings(Object.fromEntries(keys.map((k) => [k, f[k]]))).then(
+    () => toast.success(`${what} saved`),
+    (e) => toast.error(`${what} not saved`, { description: errorMessage(e) }),
+  )
   return (
     <>
       <Section title="Shop profile" description="Printed on every bill and GST invoice." icon={Store}>
@@ -82,15 +83,23 @@ function Offers() {
   const offers = useStore((s) => s.offers)
   const upsertOffer = useStore((s) => s.upsertOffer)
   const [edit, setEdit] = useState<{ o: Offer; isNew: boolean } | null>(null)
-  const save = () => {
+  const save = async () => {
     if (!edit) return
     const o = { ...edit.o, code: edit.o.code.trim().toUpperCase() }
     if (!o.code || o.value <= 0) return toast.error('Code and value are required')
     if (edit.isNew && offers.some((x) => x.code === o.code)) return toast.error(`${o.code} already exists`)
-    upsertOffer(o)
-    toast.success(edit.isNew ? `Offer ${o.code} created` : `Offer ${o.code} updated`)
-    setEdit(null)
+    try {
+      await upsertOffer(o)
+      toast.success(edit.isNew ? `Offer ${o.code} created` : `Offer ${o.code} updated`)
+      setEdit(null)
+    } catch (e) {
+      toast.error('Offer not saved', { description: errorMessage(e) })
+    }
   }
+  const toggle = (o: Offer, active: boolean) => upsertOffer({ ...o, active }).then(
+    () => toast.success(`${o.code} ${active ? 'activated' : 'paused'}`),
+    (e) => toast.error('Offer not saved', { description: errorMessage(e) }),
+  )
   const set = (patch: Partial<Offer>) => setEdit((e) => e && { ...e, o: { ...e.o, ...patch } })
   return (
     <Section title="Offers & coupons" description="Codes the cashier can apply at billing." icon={BadgePercent}>
@@ -103,7 +112,7 @@ function Offers() {
               <p className="truncate text-xs text-muted-foreground">{o.description}{o.minBill ? ` · min bill ${inr(o.minBill)}` : ''}</p>
             </div>
             <Button variant="ghost" size="icon" aria-label={`Edit ${o.code}`} onClick={() => setEdit({ o, isNew: false })}><Pencil className="size-4" /></Button>
-            <Switch aria-label={`${o.code} active`} checked={o.active} onCheckedChange={(active) => { upsertOffer({ ...o, active }); toast.success(`${o.code} ${active ? 'activated' : 'paused'}`) }} />
+            <Switch aria-label={`${o.code} active`} checked={o.active} onCheckedChange={(active) => toggle(o, active)} />
           </motion.li>
         ))}
       </ul>
@@ -252,7 +261,7 @@ export default function SettingsPage() {
         <div className="space-y-4"><ShopProfile /></div>
         <div className="space-y-4"><Offers /><Appearance /></div>
         <div className="lg:col-span-2"><Hardware /></div>
-        <div className="lg:col-span-2"><DangerZone /></div>
+        {!serverMode && <div className="lg:col-span-2"><DangerZone /></div>}{/* resets the offline demo only; live data is never wiped from here */}
       </motion.div>
     </div>
   )

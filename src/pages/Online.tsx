@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { ArrowRightLeft, CheckCircle2, Globe, IndianRupee, PackageX, Receipt, RefreshCw, ShoppingBag, ShoppingCart } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -68,10 +69,11 @@ export default function OnlinePage() {
     toast(autoSync ? 'Auto-sync on — every 15 minutes' : 'Auto-sync paused')
   }
 
-  const push = (id: string, qty: number) => {
-    useStore.getState().transferStock(id, qty, 'store')
-    toast.success(`Pushed ${qty} to online`, { description: id })
-  }
+  const push = (id: string, qty: number) =>
+    useStore.getState().transferStock(id, qty, 'store').then(
+      () => toast.success(`Pushed ${qty} to online`, { description: id }),
+      (e) => toast.error('Stock not moved', { description: errorMessage(e) }),
+    )
 
   return (
     <div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, Check, ChevronsUpDown, Lock, Menu, Moon, PackageX, Search, Sun, TriangleAlert } from 'lucide-react'
+import { Bell, Check, ChevronsUpDown, Lock, LogOut, Menu, Moon, PackageX, Search, Sun, TriangleAlert, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -13,6 +13,7 @@ import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from '@/components/ui/command'
 import { Logo, spring } from '@/components/common'
+import { logout, serverMode } from '@/lib/api'
 import { MOBILE_PRIORITY, NAV, type NavItem } from '@/lib/nav'
 import { lastSoldByProduct, useCurrentUser, useStore } from '@/lib/store'
 import { initials } from '@/lib/format'
@@ -99,6 +100,7 @@ function UserSwitcher() {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
+        {serverMode ? <SessionMenu /> : <>
         <DropdownMenuLabel className="text-xs text-muted-foreground">Switch user (demo)</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {users.map((u) => (
@@ -120,8 +122,32 @@ function UserSwitcher() {
             {u.id === user.id && <Check className="size-4 text-primary" />}
           </DropdownMenuItem>
         ))}
+        </>}
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+// Server mode: real sign-out, and a way back after previewing another user with "View as" (Users page).
+function SessionMenu() {
+  const user = useCurrentUser()
+  const sessionUserId = useStore((s) => s.sessionUserId)
+  const setUser = useStore((s) => s.setUser)
+  const navigate = useNavigate()
+  const signOut = async () => {
+    await logout()
+    window.location.assign('/') // a fresh page load clears every slice of the store
+  }
+  return (
+    <>
+      {user.id !== sessionUserId && (
+        <>
+          <DropdownMenuItem onClick={() => { setUser(sessionUserId); navigate('/') }} className="gap-2.5"><Undo2 className="size-4" />Back to my account</DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuItem onClick={signOut} className="gap-2.5"><LogOut className="size-4" />Log out</DropdownMenuItem>
+    </>
   )
 }
 

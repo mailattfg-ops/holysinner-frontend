@@ -134,7 +134,10 @@ export interface Trip {
   tripPayment: number // fixed payment for the trip, on top of allowance
   expenses: { label: string; amount: number }[]
   status: 'planned' | 'ongoing' | 'settled'
+  settled?: TripTotals | null // tripCost frozen at settlement (server); P&L uses it instead of recomputing
 }
+
+export interface TripTotals { days: number; allowance: number; expenses: number; payment: number; total: number; balance: number }
 
 export type Role = 'Owner' | 'Manager' | 'Cashier' | 'Purchase' | 'Investor'
 
@@ -147,6 +150,7 @@ export interface User {
   modules: ModuleKey[]
   sharePct?: number // profit share, investors/owner
   hue: number
+  active?: boolean // false once deactivated (server mode); the demo never sets it
 }
 
 export interface Expense {

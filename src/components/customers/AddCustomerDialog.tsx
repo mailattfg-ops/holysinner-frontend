@@ -4,11 +4,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { cleanPhone, PHONE_RE } from '@/lib/format'
+import { errorMessage } from '@/lib/api'
 import { useStore } from '@/lib/store'
 
-export const PHONE_RE = /^[6-9]\d{9}$/
 export const BDAY_RE = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
-export const cleanPhone = (p: string) => p.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
 
 export function AddCustomerDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated?: (id: string) => void }) {
   const addCustomer = useStore((s) => s.addCustomer)
@@ -16,16 +16,20 @@ export function AddCustomerDialog({ open, onOpenChange, onCreated }: { open: boo
   const [f, setF] = useState(blank)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
 
-  const save = () => {
+  const save = async () => {
     const phone = cleanPhone(f.phone)
     if (!f.name.trim()) return toast.error('Enter the customer name')
     if (!PHONE_RE.test(phone)) return toast.error('Enter a valid 10-digit mobile number')
     const dup = useStore.getState().customers.find((c) => c.phone === phone)
     if (dup) return toast.error(`${phone} already belongs to ${dup.name}`)
     if (f.birthday && !BDAY_RE.test(f.birthday)) return toast.error('Birthday should be MM-DD, e.g. 08-21')
-    const c = addCustomer({ name: f.name.trim(), phone, email: f.email.trim() || undefined, city: f.city.trim() || 'Kochi', birthday: f.birthday || undefined })
-    toast.success(`${c.name} added`, { description: 'They will earn loyalty points from the next bill.' })
-    setF(blank); onOpenChange(false); onCreated?.(c.id)
+    try {
+      const c = await addCustomer({ name: f.name.trim(), phone, email: f.email.trim() || undefined, city: f.city.trim() || 'Kochi', birthday: f.birthday || undefined })
+      toast.success(`${c.name} added`, { description: 'They will earn loyalty points from the next bill.' })
+      setF(blank); onOpenChange(false); onCreated?.(c.id)
+    } catch (e) {
+      toast.error('Customer not added', { description: errorMessage(e) })
+    }
   }
 
   return (

@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { errorMessage } from '@/lib/api'
+import { returnLineAmount } from '@/lib/billing'
 import { fDateTime, inr } from '@/lib/format'
 import { productMap, useStore } from '@/lib/store'
 import type { ReturnEntry, Sale } from '@/lib/types'
@@ -42,15 +44,22 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const [result, setResult] = useState<ReturnEntry | null>(null)
   const [job, print] = usePrint<'cn'>()
 
-  // mirrors store.processReturn: refund what was actually paid after discounts
-  const ratio = sale.subtotal ? sale.total / sale.subtotal : 1
   const picked = sale.items.filter((i) => qty[i.variantId] > 0)
-  const amount = picked.reduce((t, i) => t + Math.round(i.price * qty[i.variantId] * ratio), 0)
+  const amount = picked.reduce((t, i) => t + returnLineAmount(i.price, qty[i.variantId], sale), 0)
 
-  const confirm = () => {
-    const entry = processReturn({ saleId: sale.id, items: picked.map((i) => ({ variantId: i.variantId, qty: qty[i.variantId] })), mode, reason })
-    setResult(entry)
-    toast.success(`${MODE_LABEL[mode]} processed · ${inr(entry.amount)}`, { description: `${sale.invoiceNo} · stock returned to store` })
+  const [saving, setSaving] = useState(false) // one return per tap, even while the server answers
+  const confirm = async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      const entry = await processReturn({ saleId: sale.id, items: picked.map((i) => ({ variantId: i.variantId, qty: qty[i.variantId] })), mode, reason })
+      setResult(entry)
+      toast.success(`${MODE_LABEL[mode]} processed · ${inr(entry.amount)}`, { description: `${sale.invoiceNo} · stock returned to store` })
+    } catch (e) {
+      toast.error('Return not saved', { description: errorMessage(e) })
+    } finally {
+      setSaving(false)
+    }
   }
 
   if (result) {
@@ -136,7 +145,7 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button disabled={!picked.length} onClick={confirm}>Confirm {MODE_LABEL[mode].toLowerCase()}</Button>
+        <Button disabled={!picked.length || saving} onClick={confirm}>Confirm {MODE_LABEL[mode].toLowerCase()}</Button>
       </DialogFooter>
     </>
   )

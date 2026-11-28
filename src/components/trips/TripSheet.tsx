@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { CheckCircle2, Flag, MapPin, PackagePlus, Plane, Plus, Receipt, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -42,7 +43,7 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
   const trip = useStore((s) => s.trips.find((t) => t.id === tripId))
   const staff = useStore((s) => s.users.find((u) => u.id === trip?.staffId))
   const purchases = useStore((s) => s.purchases)
-  const updateTrip = useStore((s) => s.updateTrip)
+  const { startTrip, addTripExpense, removeTripExpense, settleTrip } = useStore.getState() // actions never change
   const [label, setLabel] = useState('')
   const [amount, setAmount] = useState('')
   const [settling, setSettling] = useState(false)
@@ -51,21 +52,27 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
   const linked = trip ? purchases.filter((p) => p.tripId === trip.id) : []
   const bought = linked.reduce((t, p) => t + p.total, 0)
 
+  // Runs a trip change and reports the server's reason if it is refused (e.g. the trip was settled elsewhere).
+  const run = (change: Promise<void>, done: () => void) => change.then(done, (e) => toast.error('Trip not updated', { description: errorMessage(e) }))
+
   const addExpense = () => {
     if (!trip) return
     const amt = Number(amount)
     if (!label.trim() || !(amt > 0)) return toast.error('Enter a label and amount')
-    updateTrip(trip.id, { expenses: [...trip.expenses, { label: label.trim(), amount: amt }] })
-    toast.success(`Expense added: ${label.trim()} · ${inr(amt)}`)
-    setLabel(''); setAmount('')
+    run(addTripExpense(trip.id, { label: label.trim(), amount: amt }), () => {
+      toast.success(`Expense added: ${label.trim()} · ${inr(amt)}`)
+      setLabel(''); setAmount('')
+    })
   }
-  const removeExpense = (i: number) => trip && updateTrip(trip.id, { expenses: trip.expenses.filter((_, k) => k !== i) })
+  const removeExpense = (i: number) => trip && run(removeTripExpense(trip.id, i), () => {})
+  const start = () => trip && run(startTrip(trip.id), () => toast.success(`${staff?.name.split(' ')[0]} is on the way to ${trip.city}`))
 
   const settle = () => {
     if (!trip || !c) return
-    updateTrip(trip.id, { status: 'settled' })
-    toast.success(`${trip.city} trip settled`, { description: c.balance >= 0 ? `Paid ${staff?.name} ${inr(c.balance)}` : `${staff?.name} returned ${inr(-c.balance)}` })
-    setSettling(false)
+    run(settleTrip(trip.id), () => {
+      toast.success(`${trip.city} trip settled`, { description: c.balance >= 0 ? `Paid ${staff?.name} ${inr(c.balance)}` : `${staff?.name} returned ${inr(-c.balance)}` })
+      setSettling(false)
+    })
   }
 
   return (
@@ -158,7 +165,7 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
 
                 <div className="grid gap-2">
                   {trip.status === 'planned' && (
-                    <Button onClick={() => { updateTrip(trip.id, { status: 'ongoing' }); toast.success(`${staff?.name.split(' ')[0]} is on the way to ${trip.city}`) }}>
+                    <Button onClick={start}>
                       <Plane />Mark ongoing
                     </Button>
                   )}

@@ -1,6 +1,6 @@
 import { addMonths, format, startOfMonth } from 'date-fns'
 import { profitAndLoss, type State } from '@/lib/store'
-import type { Sale, User } from '@/lib/types'
+import type { User } from '@/lib/types'
 
 export type PnlSlice = Pick<State, 'sales' | 'expenses' | 'salaryPayments' | 'trips'>
 
@@ -35,16 +35,6 @@ export const holdersOf = (users: User[]) => users.filter((u) => (u.sharePct ?? 0
 export const pctDelta = (cur: number, prev: number) => (prev ? ((cur - prev) / Math.abs(prev)) * 100 : undefined)
 
 export const pctOf = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0)
-
-// GST back-calculation per line: discounts/points spread pro-rata like computeBill, returned qty excluded.
-export function gstLines(sale: Sale) {
-  const factor = sale.subtotal ? (sale.total + sale.pointsRedeemed) / sale.subtotal : 0
-  return sale.items.map((i) => {
-    const gross = i.price * (i.qty - (i.returnedQty ?? 0)) * factor
-    const tax = gross - gross / (1 + i.gstRate / 100)
-    return { rate: i.gstRate, gross, taxable: gross - tax, tax, igst: sale.interState }
-  })
-}
 
 export function downloadCsv(filename: string, rows: (string | number)[][]) {
   const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')

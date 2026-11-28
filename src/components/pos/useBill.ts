@@ -78,7 +78,10 @@ export function useBill() {
       toast.error(v.stockOffline ? `Only ${v.stockOffline} in store for ${variantId}` : `${pmap.get(v.productId)?.name} (${v.size}/${v.color}) is out of stock`)
       return
     }
-    setLines((ls) => (inCart ? ls.map((l) => (l.variantId === variantId ? { ...l, qty: l.qty + 1 } : l)) : [{ variantId, qty: 1 }, ...ls]))
+    // Decide from the latest lines, not this render's: two scans in the same instant must make one line of 2.
+    setLines((ls) => (ls.some((l) => l.variantId === variantId)
+      ? ls.map((l) => (l.variantId === variantId ? { ...l, qty: l.qty + 1 } : l))
+      : [{ variantId, qty: 1 }, ...ls]))
     setFlash((f) => ({ id: variantId, n: f.n + 1 }))
   }
   const setQty = (variantId: string, qty: number) => {

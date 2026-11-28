@@ -1,4 +1,4 @@
-import { computeBill, ean13, gstRateFor, pointsEarned } from './billing'
+import { computeBill, ean13, gstRateFor, pointsEarned, variantSkus } from './billing'
 import type {
   AuditEntry, Category, Customer, Expense, Offer, Product, Purchase, ReturnEntry, Sale, SaleItem,
   SalaryPayment, Settings, ShopifyState, Supplier, Transfer, Trip, User, Variant, CreditNote, ModuleKey,
@@ -166,7 +166,8 @@ export interface SeedData {
 
 const DAY = 86400000
 const iso = (t: number) => new Date(t).toISOString()
-const ymd = (t: number) => iso(t).slice(0, 7)
+// Local month (YYYY-MM): an ISO slice would label 1 May 00:00 IST as April.
+const ymd = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 
 export function buildSeed(now = Date.now()): SeedData {
   const r = rng(20261010)
@@ -190,12 +191,11 @@ export function buildSeed(now = Date.now()): SeedData {
       createdAt: iso(t0 - (age ?? int(150, 420)) * DAY), hue: int(0, 360),
     })
     popularity.set(id, pop)
-    const prefix = category.slice(0, 2).toUpperCase()
-    for (const color of colors) for (const size of CAT[category].sizes) {
+    for (const { sku, color, size } of variantSkus(category, i + 1, colors, CAT[category].sizes)) {
       bc++
       const deadish = pop < 0.06
       variants.push({
-        id: `${prefix}-${String(i + 1).padStart(3, '0')}-${color.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()}-${size.replace(/\s/g, '')}`,
+        id: sku,
         productId: id, size, color,
         barcode: ean13(`890${String(4821).padStart(4, '0')}${String(bc).padStart(5, '0')}`),
         stockOffline: deadish ? int(6, 18) : r() < 0.08 ? int(0, 2) : int(2, 4 + Math.round(6 * (1 - pop))),

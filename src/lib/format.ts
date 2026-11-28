@@ -17,6 +17,11 @@ export function inrShort(n: number) {
 
 export const fDate = (d: string | Date) => format(new Date(d), 'dd MMM yyyy')
 export const fDateTime = (d: string | Date) => format(new Date(d), 'dd MMM, hh:mm a')
-export const fAgo = (d: string | Date) => formatDistanceToNowStrict(new Date(d), { addSuffix: true })
+// A missing date (e.g. Shopify not synced yet in server mode) reads "never" instead of throwing and blanking the page.
+export const fAgo = (d: string | Date) => (d && !isNaN(new Date(d).getTime()) ? formatDistanceToNowStrict(new Date(d), { addSuffix: true }) : 'never')
 export const pct = (n: number, digits = 1) => `${n >= 0 ? '' : ''}${n.toFixed(digits)}%`
+// Indian mobile numbers: "+91 98470 12345" / "098470 12345" → "9847012345" (same rule as the backend).
+export const PHONE_RE = /^[6-9]\d{9}$/
+export const cleanPhone = (p: string) => p.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
+
 export const initials = (name: string) => name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()

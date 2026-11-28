@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { inr } from '@/lib/format'
 import { productMap, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { CameraScan } from './CameraScan'
 
 export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   const products = useStore((s) => s.products)
@@ -17,6 +18,7 @@ export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => voi
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [focused, setFocused] = useState(false)
+  const [camera, setCamera] = useState(false)
   const [scope, animate] = useAnimate()
   const timer = useRef<number>(0)
 
@@ -35,11 +37,12 @@ export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => voi
     inputRef.current?.select()
   }
 
-  const submit = (code = value) => {
+  // A camera read is always a barcode, whichever mode the text box is in.
+  const submit = (code = value, how = mode) => {
     const c = code.trim()
     if (!c) return
-    const v = variants.find((x) => x.barcode === c) ?? (mode === 'type' ? matches[0] : undefined)
-    if (!v) return fail(mode === 'scan' ? `No item with barcode ${c}` : `Nothing matches “${c}”`)
+    const v = variants.find((x) => x.barcode === c) ?? (how === 'type' ? matches[0] : undefined)
+    if (!v) return fail(how === 'scan' ? `No item with barcode ${c}` : `Nothing matches “${c}”`)
     onAdd(v.id)
     setValue('')
   }
@@ -73,9 +76,10 @@ export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => voi
         </ToggleGroup>
         <div className="ml-auto flex gap-1.5">
           <Button size="sm" variant="outline" onClick={simulate} disabled={busy}><Sparkles className="text-primary" />Simulate scan</Button>
-          <Button size="icon-sm" variant="outline" aria-label="Scan with camera" onClick={() => toast.info('Camera scanning available in the full build')}><Camera /></Button>
+          <Button size="icon-sm" variant="outline" aria-label="Scan with camera" onClick={() => setCamera(true)}><Camera /></Button>
         </div>
       </div>
+      <CameraScan open={camera} onOpenChange={setCamera} onCode={(code) => submit(code, 'scan')} />
 
       <div className="relative">
         <div ref={scope}

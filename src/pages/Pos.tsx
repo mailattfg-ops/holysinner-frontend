@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { errorMessage } from '@/lib/api'
 import { fAgo, inr } from '@/lib/format'
 import { useStore, type CartLine } from '@/lib/store'
 import type { Sale } from '@/lib/types'
@@ -43,14 +44,23 @@ export default function PosPage() {
     setParams({}, { replace: true })
   }, [preCustomer]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const charge = () => {
+  const charging = useRef(false) // a second F9 / tap while the server answers must not bill twice
+  const charge = async () => {
     if (bill.error) return toast.error(bill.error)
-    const sale = checkout({
-      lines: bill.lines, customerId: bill.customerId, offerCode: bill.offerCode, manualDiscount: bill.totals.manualDiscount,
-      pointsToRedeem: bill.pointsToRedeem, payments: bill.payments, creditNoteNo: bill.cn?.no,
-    })
-    setSheet(false)
-    setDone({ sale, change: Math.max(0, bill.change) })
+    if (charging.current) return
+    charging.current = true
+    try {
+      const sale = await checkout({
+        lines: bill.lines, customerId: bill.customerId, offerCode: bill.offerCode, manualDiscount: bill.totals.manualDiscount,
+        pointsToRedeem: bill.pointsToRedeem, payments: bill.payments, creditNoteNo: bill.cn?.no,
+      })
+      setSheet(false)
+      setDone({ sale, change: Math.max(0, bill.change) })
+    } catch (e) {
+      toast.error('Bill not saved', { description: errorMessage(e) })
+    } finally {
+      charging.current = false
+    }
   }
   const newBill = () => { setDone(null); bill.reset(); setTimeout(() => scanRef.current?.focus(), 50) }
 

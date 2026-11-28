@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ChevronDown, Lock } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
@@ -29,16 +30,18 @@ const ordered = (set: Set<ModuleKey>) => ALL.filter((k) => set.has(k))
 
 function useAccess() {
   const updateUser = useStore((s) => s.updateUser)
+  const save = (u: User, modules: ModuleKey[], description: string) => updateUser(u.id, { modules }).then(
+    () => toast.success('Access updated', { description }),
+    (e) => toast.error('Access not changed', { description: errorMessage(e) }),
+  )
   const toggle = (u: User, k: ModuleKey, on: boolean) => {
     const set = new Set(u.modules)
     if (on) set.add(k); else set.delete(k)
-    updateUser(u.id, { modules: ordered(set) })
-    toast.success('Access updated', { description: `${u.name} · ${NAV.find((n) => n.key === k)!.label} ${on ? 'enabled' : 'removed'}` })
+    save(u, ordered(set), `${u.name} · ${NAV.find((n) => n.key === k)!.label} ${on ? 'enabled' : 'removed'}`)
   }
   const preset = (u: User, name: string) => {
     if (!PRESETS[name]) return
-    updateUser(u.id, { modules: PRESETS[name] })
-    toast.success('Access updated', { description: `${u.name} → ${name} preset (${PRESETS[name].length} modules)` })
+    save(u, PRESETS[name], `${u.name} → ${name} preset (${PRESETS[name].length} modules)`)
   }
   return { toggle, preset }
 }

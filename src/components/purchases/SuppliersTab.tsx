@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { Phone, Receipt, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -16,6 +17,7 @@ import type { Supplier } from '@/lib/types'
 export function SuppliersTab() {
   const suppliers = useStore((s) => s.suppliers)
   const purchases = useStore((s) => s.purchases)
+  const paySupplier = useStore((s) => s.paySupplier)
   const [paying, setPaying] = useState<Supplier | null>(null)
   const [amount, setAmount] = useState('')
 
@@ -32,26 +34,17 @@ export function SuppliersTab() {
 
   const due = paying ? rows.find((r) => r.s.id === paying.id)?.due ?? 0 : 0
 
-  const pay = () => {
+  const pay = async () => {
     if (!paying) return
-    let left = Math.min(Number(amount) || 0, due)
-    if (left <= 0) return toast.error('Enter an amount up to the outstanding balance')
-    const paidTotal = left
-    // settle oldest unpaid bills first (FIFO)
-    const order = purchases.filter((p) => p.supplierId === paying.id && p.paid < p.total).sort((a, b) => a.date.localeCompare(b.date)).map((p) => p.id)
-    useStore.setState((st) => {
-      const patch = new Map<string, number>()
-      for (const id of order) {
-        if (left <= 0) break
-        const p = st.purchases.find((x) => x.id === id)!
-        const pay = Math.min(left, p.total - p.paid)
-        patch.set(id, p.paid + pay); left -= pay
-      }
-      return { purchases: st.purchases.map((p) => (patch.has(p.id) ? { ...p, paid: patch.get(p.id)! } : p)) }
-    })
-    useStore.getState().log('Supplier payment', `${paying.name} · ₹${paidTotal.toLocaleString('en-IN')}`)
-    toast.success(`Paid ${inr(paidTotal)} to ${paying.name}`, { description: `Balance due: ${inr(due - paidTotal)}` })
-    setPaying(null); setAmount('')
+    const asked = Math.min(Number(amount) || 0, due)
+    if (asked <= 0) return toast.error('Enter an amount up to the outstanding balance')
+    try {
+      const paidTotal = await paySupplier(paying.id, asked) // settles the oldest unpaid bills first
+      toast.success(`Paid ${inr(paidTotal)} to ${paying.name}`, { description: `Balance due: ${inr(due - paidTotal)}` })
+      setPaying(null); setAmount('')
+    } catch (e) {
+      toast.error('Payment not saved', { description: errorMessage(e) })
+    }
   }
 
   return (

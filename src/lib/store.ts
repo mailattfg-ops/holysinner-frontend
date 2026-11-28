@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { computeBill, ean13, gstRateFor, pointsEarned } from './billing'
-import { buildSeed, type SeedData } from './seed'
+import { allocateFifo, computeBill, ean13, gstRateFor, pointsEarned, returnLineAmount, variantSkus } from './billing'
+import { api, serverMode, type Bootstrap } from './api'
+import { buildSeed, SETTINGS, type SeedData } from './seed'
 import type {
-  Channel, Customer, Expense, Offer, PayMode, Product, Purchase, ReturnEntry, Sale, Settings, Supplier, Trip, User, Variant,
+  Channel, CreditNote, Customer, Expense, Offer, PayMode, Product, Purchase, ReturnEntry, SalaryPayment, Sale, Settings, Supplier, Transfer, Trip, User, Variant,
 } from './types'
 
 export interface CartLine { variantId: string; qty: number }
@@ -24,33 +25,61 @@ interface Actions {
   setUser: (id: string) => void
   setTheme: (t: 'light' | 'dark') => void
   log: (action: string, detail: string) => void
-  checkout: (input: CheckoutInput) => Sale
-  addCustomer: (c: Omit<Customer, 'id' | 'createdAt' | 'loyaltyPoints'>) => Customer
-  updateCustomer: (id: string, patch: Partial<Customer>) => void
-  processReturn: (input: { saleId: string; items: { variantId: string; qty: number }[]; mode: ReturnEntry['mode']; reason: string }) => ReturnEntry
-  addProduct: (p: Omit<Product, 'id' | 'createdAt' | 'hsn' | 'hue'> & { hsn?: string }, sizes: string[], colors: string[], stock: number) => Product
-  updateVariant: (id: string, patch: Partial<Variant>) => void
-  transferStock: (variantId: string, qty: number, from: Channel) => void
-  addPurchase: (p: Omit<Purchase, 'id' | 'total'>) => Purchase
-  addSupplier: (s: Omit<Supplier, 'id'>) => Supplier
-  addTrip: (t: Omit<Trip, 'id'>) => Trip
-  updateTrip: (id: string, patch: Partial<Trip>) => void
-  addExpense: (e: Omit<Expense, 'id'>) => void
-  paySalary: (userId: string, month: string) => void
-  updateUser: (id: string, patch: Partial<User>) => void
-  addUser: (u: Omit<User, 'id'>) => void
-  updateSettings: (patch: Partial<Settings>) => void
-  upsertOffer: (o: Offer) => void
+  // Server mode sends these to the API (which may refuse, e.g. "Only 2 left"); the demo resolves at once.
+  checkout: (input: CheckoutInput) => Promise<Sale>
+  addCustomer: (c: Omit<Customer, 'id' | 'createdAt' | 'loyaltyPoints'>) => Promise<Customer>
+  updateCustomer: (id: string, patch: Partial<Customer>) => Promise<void>
+  processReturn: (input: { saleId: string; items: { variantId: string; qty: number }[]; mode: ReturnEntry['mode']; reason: string }) => Promise<ReturnEntry>
+  addProduct: (p: Omit<Product, 'id' | 'createdAt' | 'hsn' | 'hue'> & { hsn: string }, sizes: string[], colors: string[], stock: number) => Promise<Product>
+  adjustStock: (variantId: string, channel: Channel, delta: number, reason: string) => Promise<Variant> // returns the new balances
+  transferStock: (variantId: string, qty: number, from: Channel) => Promise<void>
+  addPurchase: (p: Omit<Purchase, 'id' | 'total'>) => Promise<Purchase>
+  addSupplier: (s: Omit<Supplier, 'id'>) => Promise<Supplier>
+  paySupplier: (supplierId: string, amount: number) => Promise<number> // resolves to the amount actually allocated
+  addTrip: (t: Omit<Trip, 'id'>) => Promise<Trip>
+  startTrip: (id: string) => Promise<void>
+  addTripExpense: (id: string, e: { label: string; amount: number }) => Promise<void>
+  removeTripExpense: (id: string, index: number) => Promise<void>
+  settleTrip: (id: string) => Promise<void>
+  addExpense: (e: Omit<Expense, 'id'>) => Promise<void>
+  paySalary: (userId: string, month: string) => Promise<void>
+  setShares: (shares: { userId: string; sharePct: number }[]) => Promise<void> // the whole split; anyone not listed holds none
+  updateUser: (id: string, patch: Partial<Omit<User, 'sharePct'>>) => Promise<void> // shares change only through setShares
+  addUser: (u: Omit<User, 'id' | 'sharePct'>, pin: string) => Promise<User>
+  resetPin: (id: string, pin: string) => Promise<void> // the PIN is the server-mode login; the demo ignores it
+  updateSettings: (patch: Partial<Settings>) => Promise<void>
+  upsertOffer: (o: Offer) => Promise<void>
   shopifySync: () => number // returns # new online orders pulled
   resetDemo: () => void
+  hydrate: (b: Bootstrap) => void // server mode: fill the store from GET /bootstrap after login
 }
 
-export type State = SeedData & { currentUserId: string; theme: 'light' | 'dark' } & Actions
+// sessionUserId: who is logged in (server mode). currentUserId can differ while the owner previews "View as".
+// supplierDues: the server's total for the dashboard tile; null in the demo, where it's summed from purchases.
+export type State = SeedData & { currentUserId: string; sessionUserId: string; supplierDues: number | null; theme: 'light' | 'dark' } & Actions
 
 const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+// Swaps in the server's fresh copies of the rows it changed.
+const replaceRows = <T extends { id: string }>(rows: T[], fresh: T[]) => {
+  const byId = new Map(fresh.map((r) => [r.id, r]))
+  return rows.map((r) => byId.get(r.id) ?? r)
+}
+const patchTrip = (id: string, patch: Partial<Trip>): void => {
+  useStore.setState((s: State) => ({ trips: s.trips.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
+}
+interface CheckoutResult { sale: Sale; variants: Variant[]; customer?: Customer; creditNote?: CreditNote }
+interface ReturnResult { return: ReturnEntry; sale: Sale; variants: Variant[]; creditNote?: CreditNote }
 const nowIso = () => new Date().toISOString()
 
-const initial = () => ({ ...buildSeed(), currentUserId: 'u1' })
+// Server mode starts empty and is filled by hydrate(); the demo starts from the seed.
+const EMPTY: SeedData = {
+  settings: SETTINGS, users: [], products: [], variants: [], customers: [], sales: [], returns: [], creditNotes: [], suppliers: [],
+  purchases: [], trips: [], expenses: [], salaryPayments: [], transfers: [], audit: [], offers: [],
+  shopify: { connected: false, storeUrl: '', lastSync: '', autoSync: false },
+}
+const initial = () => (serverMode
+  ? { ...EMPTY, currentUserId: '', sessionUserId: '', supplierDues: null }
+  : { ...buildSeed(), currentUserId: 'u1', sessionUserId: '', supplierDues: null })
 
 export const useStore = create<State>()(
   persist(
@@ -63,7 +92,18 @@ export const useStore = create<State>()(
       log: (action, detail) =>
         set((s) => ({ audit: [{ id: uid('a'), date: nowIso(), userId: s.currentUserId, action, detail }, ...s.audit].slice(0, 300) })),
 
-      checkout: (input) => {
+      checkout: async (input) => {
+        if (serverMode) {
+          const r = await api<CheckoutResult>('/sales/checkout', { body: input })
+          set((s) => ({
+            sales: [...s.sales, r.sale],
+            variants: replaceRows(s.variants, r.variants),
+            customers: r.customer ? replaceRows(s.customers, [r.customer]) : s.customers,
+            creditNotes: s.creditNotes.map((cn) => (cn.no === r.creditNote?.no ? r.creditNote : cn)),
+          }))
+          get().log('Bill created', `${r.sale.invoiceNo} · ₹${r.sale.total.toLocaleString('en-IN')}`) // the feed until the next reload
+          return r.sale
+        }
         const s = get()
         const channel = input.channel ?? 'store'
         const items = input.lines.map(({ variantId, qty }) => {
@@ -106,21 +146,41 @@ export const useStore = create<State>()(
         return sale
       },
 
-      addCustomer: (c) => {
-        const customer: Customer = { ...c, id: uid('c'), createdAt: nowIso(), loyaltyPoints: 0 }
+      addCustomer: async (c) => {
+        const customer: Customer = serverMode
+          ? await api<Customer>('/customers', { body: c })
+          : { ...c, id: uid('c'), createdAt: nowIso(), loyaltyPoints: 0 }
         set((s) => ({ customers: [customer, ...s.customers] }))
         get().log('Customer added', customer.name)
         return customer
       },
-      updateCustomer: (id, patch) => set((s) => ({ customers: s.customers.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
+      updateCustomer: async (id, patch) => {
+        // A cleared field arrives as undefined, which JSON drops; the API clears a field on ''.
+        const fresh = serverMode
+          ? await api<Customer>(`/customers/${id}`, { method: 'PATCH', body: Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v ?? ''])) })
+          : { ...get().customers.find((c) => c.id === id)!, ...patch }
+        set((s) => ({ customers: replaceRows(s.customers, [fresh]) }))
+        if (serverMode) get().log('Customer updated', fresh.name)
+      },
 
-      processReturn: ({ saleId, items, mode, reason }) => {
+      processReturn: async (input) => {
+        if (serverMode) {
+          const r = await api<ReturnResult>('/returns', { body: input })
+          set((s) => ({
+            returns: [r.return, ...s.returns],
+            creditNotes: r.creditNote ? [r.creditNote, ...s.creditNotes] : s.creditNotes,
+            sales: replaceRows(s.sales, [r.sale]),
+            variants: replaceRows(s.variants, r.variants),
+          }))
+          get().log(input.mode === 'exchange' ? 'Exchange' : input.mode === 'refund' ? 'Refund' : 'Credit note issued', `${r.sale.invoiceNo} · ₹${r.return.amount}`)
+          return r.return
+        }
+        const { saleId, items, mode, reason } = input
         const s = get()
         const sale = s.sales.find((x) => x.id === saleId)!
-        const ratio = sale.subtotal ? sale.total / sale.subtotal : 1 // refund what was actually paid after discounts
         const lines = items.map((i) => {
           const it = sale.items.find((x) => x.variantId === i.variantId)!
-          return { ...i, amount: Math.round(it.price * i.qty * ratio) }
+          return { ...i, amount: returnLineAmount(it.price, i.qty, sale) }
         })
         const amount = lines.reduce((t, l) => t + l.amount, 0)
         const creditNoteNo = mode === 'credit-note' ? `CN-${101 + s.creditNotes.length}` : undefined
@@ -146,25 +206,44 @@ export const useStore = create<State>()(
         return entry
       },
 
-      addProduct: (p, sizes, colors, stock) => {
+      addProduct: async (p, sizes, colors, stock) => {
+        if (serverMode) {
+          const r = await api<{ product: Product; variants: Variant[] }>('/products', { body: { ...p, sizes, colors, stock } })
+          set((st) => ({ products: [...st.products, r.product], variants: [...st.variants, ...r.variants] }))
+          get().log('Product added', `${r.product.name} · ${r.variants.length} variants`)
+          return r.product
+        }
         const s = get()
         const n = s.products.length + 1
         const product: Product = { ...p, hsn: p.hsn ?? '6109', id: `p${String(n).padStart(3, '0')}`, createdAt: nowIso(), hue: Math.floor(Math.random() * 360) }
         let bc = s.variants.length
-        const variants: Variant[] = colors.flatMap((color) => sizes.map((size) => ({
-          id: `${p.category.slice(0, 2).toUpperCase()}-${String(n).padStart(3, '0')}-${color.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()}-${size.replace(/\s/g, '')}`,
+        const variants: Variant[] = variantSkus(p.category, n, colors, sizes).map(({ sku, color, size }) => ({
+          id: sku,
           productId: product.id, size, color,
           barcode: ean13(`8904821${String(++bc).padStart(5, '0')}`),
           stockOffline: stock, stockOnline: 0, reorderLevel: 3,
-        })))
+        }))
         set((st) => ({ products: [...st.products, product], variants: [...st.variants, ...variants] }))
         get().log('Product added', `${product.name} · ${variants.length} variants`)
         return product
       },
-      updateVariant: (id, patch) => set((s) => ({ variants: s.variants.map((v) => (v.id === id ? { ...v, ...patch } : v)) })),
+      adjustStock: async (variantId, channel, delta, reason) => {
+        const key = channel === 'store' ? 'stockOffline' : 'stockOnline'
+        const v = get().variants.find((x) => x.id === variantId)!
+        // The server refuses to go below zero; the demo clamps, as it always has.
+        const fresh = serverMode
+          ? await api<Variant>('/stock/adjust', { body: { variantId, channel, delta, reason } })
+          : { ...v, [key]: Math.max(0, v[key] + delta) }
+        set((s) => ({ variants: replaceRows(s.variants, [fresh]) }))
+        get().log('Stock adjusted', `${variantId} · ${channel} ${delta > 0 ? '+' : ''}${delta} (${reason})`)
+        return fresh
+      },
 
-      transferStock: (variantId, qty, from) => {
-        set((s) => ({
+      transferStock: async (variantId, qty, from) => {
+        if (serverMode) {
+          const r = await api<{ transfer: Transfer; variant: Variant }>('/stock/transfer', { body: { variantId, qty, from } })
+          set((s) => ({ variants: replaceRows(s.variants, [r.variant]), transfers: [r.transfer, ...s.transfers] }))
+        } else set((s) => ({
           variants: s.variants.map((v) => v.id !== variantId ? v : from === 'store'
             ? { ...v, stockOffline: v.stockOffline - qty, stockOnline: v.stockOnline + qty }
             : { ...v, stockOnline: v.stockOnline - qty, stockOffline: v.stockOffline + qty }),
@@ -173,7 +252,17 @@ export const useStore = create<State>()(
         get().log('Stock transfer', `${qty} pcs ${from === 'store' ? 'Store → Online' : 'Online → Store'} · ${variantId}`)
       },
 
-      addPurchase: (p) => {
+      addPurchase: async (p) => {
+        if (serverMode) {
+          const r = await api<{ purchase: Purchase; variants: Variant[] }>('/purchases', { body: p })
+          set((s) => ({
+            purchases: [...s.purchases, r.purchase],
+            variants: replaceRows(s.variants, r.variants),
+            supplierDues: (s.supplierDues ?? 0) + r.purchase.total - r.purchase.paid,
+          }))
+          get().log('Purchase entry', `${r.purchase.billNo} · ₹${r.purchase.total.toLocaleString('en-IN')}`)
+          return r.purchase
+        }
         const purchase: Purchase = { ...p, id: uid('pu'), total: p.items.reduce((t, i) => t + i.qty * i.cost, 0) }
         const key = p.channel === 'store' ? 'stockOffline' : 'stockOnline'
         set((s) => ({
@@ -186,43 +275,99 @@ export const useStore = create<State>()(
         get().log('Purchase entry', `${purchase.billNo} · ₹${purchase.total.toLocaleString('en-IN')}`)
         return purchase
       },
-      addSupplier: (sup) => {
-        const supplier = { ...sup, id: uid('sup') }
+      addSupplier: async (sup) => {
+        const supplier = serverMode ? await api<Supplier>('/suppliers', { body: sup }) : { ...sup, id: uid('sup') }
         set((s) => ({ suppliers: [...s.suppliers, supplier] }))
         return supplier
       },
+      paySupplier: async (supplierId, amount) => {
+        if (serverMode) {
+          const r = await api<{ purchases: Purchase[] }>('/purchases/payments', { body: { supplierId, amount } })
+          set((s) => ({ purchases: replaceRows(s.purchases, r.purchases), supplierDues: (s.supplierDues ?? 0) - amount }))
+          get().log('Supplier payment', `${get().suppliers.find((x) => x.id === supplierId)?.name} · ₹${amount.toLocaleString('en-IN')}`)
+          return amount // the server allocates exactly this or refuses
+        }
+        const s = get()
+        const paid = new Map(allocateFifo(s.purchases.filter((p) => p.supplierId === supplierId), amount).map((a) => [a.purchaseId, a.amount]))
+        const total = [...paid.values()].reduce((t, a) => t + a, 0)
+        set((st) => ({ purchases: st.purchases.map((p) => (paid.has(p.id) ? { ...p, paid: p.paid + paid.get(p.id)! } : p)) }))
+        get().log('Supplier payment', `${s.suppliers.find((x) => x.id === supplierId)?.name} · ₹${total.toLocaleString('en-IN')}`)
+        return total
+      },
 
-      addTrip: (t) => {
-        const trip = { ...t, id: uid('t') }
+      addTrip: async (t) => {
+        const trip = serverMode ? await api<Trip>('/trips', { body: t }) : { ...t, id: uid('t') }
         set((s) => ({ trips: [...s.trips, trip] }))
         get().log('Trip planned', `${trip.city}, ${trip.state}`)
         return trip
       },
-      updateTrip: (id, patch) => {
-        set((s) => ({ trips: s.trips.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
-        if (patch.status === 'settled') get().log('Trip settled', id)
+      // Each trip change: the server returns the whole updated trip; the demo applies the same change locally.
+      startTrip: async (id) => patchTrip(id, serverMode ? await api<Trip>(`/trips/${id}/start`, { method: 'POST' }) : { status: 'ongoing' }),
+      addTripExpense: async (id, e) => patchTrip(id, serverMode
+        ? await api<Trip>(`/trips/${id}/expenses`, { body: e })
+        : { expenses: [...get().trips.find((t) => t.id === id)!.expenses, e] }),
+      removeTripExpense: async (id, index) => patchTrip(id, serverMode
+        ? await api<Trip>(`/trips/${id}/expenses/${index}`, { method: 'DELETE' })
+        : { expenses: get().trips.find((t) => t.id === id)!.expenses.filter((_, k) => k !== index) }),
+      settleTrip: async (id) => {
+        patchTrip(id, serverMode ? await api<Trip>(`/trips/${id}/settle`, { method: 'POST' }) : { status: 'settled' })
+        get().log('Trip settled', id)
       },
 
-      addExpense: (e) => {
-        set((s) => ({ expenses: [...s.expenses, { ...e, id: uid('e') }] }))
+      addExpense: async (e) => {
+        const expense: Expense = serverMode ? await api<Expense>('/expenses', { body: e }) : { ...e, id: uid('e') }
+        set((s) => ({ expenses: [...s.expenses, expense] }))
         get().log('Expense added', `${e.category} · ₹${e.amount}`)
       },
-      paySalary: (userId, month) => {
+      paySalary: async (userId, month) => {
         const u = get().users.find((x) => x.id === userId)!
-        set((s) => ({ salaryPayments: [...s.salaryPayments, { id: uid('sp'), userId, month, amount: u.salary, paidOn: nowIso() }] }))
+        // The server pays the salary on record and refuses a second payment for the month.
+        const payment: SalaryPayment = serverMode
+          ? await api<SalaryPayment>('/salaries', { body: { userId, month } })
+          : { id: uid('sp'), userId, month, amount: u.salary, paidOn: nowIso() }
+        set((s) => ({ salaryPayments: [...s.salaryPayments, payment] }))
         get().log('Salary paid', `${u.name} · ${month}`)
       },
-
-      updateUser: (id, patch) => {
-        set((s) => ({ users: s.users.map((u) => (u.id === id ? { ...u, ...patch } : u)) }))
-        if (patch.modules) get().log('Access changed', get().users.find((u) => u.id === id)!.name)
+      setShares: async (shares) => {
+        const held = new Map((serverMode
+          ? await api<{ id: string; sharePct: number }[]>('/investors/shares', { method: 'PUT', body: { shares } })
+          : shares.map((x) => ({ id: x.userId, sharePct: x.sharePct }))).map((h) => [h.id, h.sharePct]))
+        set((s) => ({ users: s.users.map((u) => ({ ...u, sharePct: held.get(u.id) })) }))
+        const names = shares.map((x) => `${get().users.find((u) => u.id === x.userId)?.name.split(' ')[0]} ${x.sharePct}%`)
+        get().log('Profit shares updated', names.join(', '))
       },
-      addUser: (u) => set((s) => ({ users: [...s.users, { ...u, id: uid('u') }] })),
-      updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
-      upsertOffer: (o) => set((s) => ({ offers: s.offers.some((x) => x.code === o.code) ? s.offers.map((x) => (x.code === o.code ? o : x)) : [...s.offers, o] })),
+
+      updateUser: async (id, patch) => {
+        const fresh = serverMode
+          ? await api<User>(`/users/${id}`, { method: 'PATCH', body: patch })
+          : { ...get().users.find((u) => u.id === id)!, ...patch }
+        set((s) => ({ users: replaceRows(s.users, [fresh]) }))
+        if (patch.modules) get().log('Access changed', fresh.name)
+        if (patch.active !== undefined) get().log(patch.active ? 'User reactivated' : 'User deactivated', fresh.name)
+      },
+      // Server only (the demo has no PINs). The server also unlocks the account and signs out the user's devices.
+      resetPin: async (id, pin) => {
+        await api(`/users/${id}/pin`, { method: 'PUT', body: { pin } })
+        get().log('PIN reset', get().users.find((u) => u.id === id)!.name)
+      },
+      addUser: async (u, pin) => {
+        const user = serverMode ? await api<User>('/users', { body: { ...u, pin } }) : { ...u, id: uid('u') }
+        set((s) => ({ users: [...s.users, user] }))
+        get().log('User added', `${user.name} · ${user.role}`)
+        return user
+      },
+      updateSettings: async (patch) => {
+        const settings = serverMode ? await api<Settings>('/settings', { method: 'PATCH', body: patch }) : { ...get().settings, ...patch }
+        set({ settings })
+      },
+      upsertOffer: async ({ code, ...rest }) => {
+        const o: Offer = serverMode ? await api<Offer>(`/offers/${encodeURIComponent(code)}`, { method: 'PUT', body: rest }) : { code, ...rest }
+        set((s) => ({ offers: s.offers.some((x) => x.code === o.code) ? s.offers.map((x) => (x.code === o.code ? o : x)) : [...s.offers, o] }))
+      },
 
       shopifySync: () => {
         // ponytail: simulated — pulls 1-3 random online orders; real build calls Shopify Admin API + webhooks
+        if (serverMode) return 0 // the simulation must never post fake bills to the real API; Shopify arrives in step 16
         const s = get()
         const n = 1 + Math.floor(Math.random() * 3)
         const inStock = s.variants.filter((v) => v.stockOnline > 0)
@@ -239,8 +384,13 @@ export const useStore = create<State>()(
       },
 
       resetDemo: () => set({ ...initial() }),
+      hydrate: ({ me, supplierDues, ...slices }) => set({ ...slices, currentUserId: me.id, sessionUserId: me.id, supplierDues }),
     }),
-    { name: 'holysinner-erp', version: 4 },
+    // 5: unique SKUs. Older saved data had duplicate variant ids, so it is replaced with a fresh seed.
+    // Server mode keeps only the theme locally (under its own key, so the demo's saved data is never touched).
+    serverMode
+      ? { name: 'holysinner-session', partialize: (s) => ({ theme: s.theme }) }
+      : { name: 'holysinner-erp', version: 6, migrate: () => initial() as unknown as State },
   ),
 )
 
@@ -275,7 +425,7 @@ export function profitAndLoss(s: Pick<State, 'sales' | 'expenses' | 'salaryPayme
   for (const x of s.sales) if (inRange(x.date)) { const n = saleNet(x); revenue += n.revenue; netRevenue += n.netRevenue; tax += n.tax; cogs += n.cogs }
   const expenses = s.expenses.filter((e) => inRange(e.date)).reduce((t, e) => t + e.amount, 0)
   const salaries = s.salaryPayments.filter((p) => inRange(p.paidOn)).reduce((t, p) => t + p.amount, 0)
-  const trips = s.trips.filter((t) => t.status !== 'planned' && inRange(t.startDate)).reduce((t, x) => t + tripCost(x).total, 0)
+  const trips = s.trips.filter((t) => t.status !== 'planned' && inRange(t.startDate)).reduce((t, x) => t + (x.settled?.total ?? tripCost(x).total), 0)
   const grossProfit = netRevenue - cogs
   return { revenue, netRevenue, tax, cogs, grossProfit, expenses, salaries, trips, netProfit: grossProfit - expenses - salaries - trips }
 }

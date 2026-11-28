@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -38,19 +39,27 @@ export function AddProductDialog({ open, onOpenChange }: { open: boolean; onOpen
     } else if (e.key === 'Backspace' && !f.colorDraft) set({ colors: f.colors.slice(0, -1) })
   }
 
-  const save = () => {
-    if (!valid) return
+  const [saving, setSaving] = useState(false) // one product per tap, even while the server answers
+  const save = async () => {
+    if (!valid || saving) return
     const stock = Math.max(0, Math.floor(Number(f.stock) || 0))
-    const p = useStore.getState().addProduct(
-      { name: f.name.trim(), brand: f.brand.trim(), category: f.category, gender: f.gender, cost, price, mrp: Math.max(mrp, price), supplierId: f.supplierId, hsn: HSN[f.category] },
-      f.sizes, [...new Set(colors)], stock,
-    )
-    toast.success(`${p.name} added`, {
-      description: `${f.sizes.length * new Set(colors).size} variants · ${stock} pcs each in store`,
-      action: { label: 'Print barcodes', onClick: () => navigate(`/barcodes?product=${p.id}`) },
-    })
-    setF(blank())
-    onOpenChange(false)
+    setSaving(true)
+    try {
+      const p = await useStore.getState().addProduct(
+        { name: f.name.trim(), brand: f.brand.trim(), category: f.category, gender: f.gender, cost, price, mrp: Math.max(mrp, price), supplierId: f.supplierId, hsn: HSN[f.category] },
+        f.sizes, [...new Set(colors)], stock,
+      )
+      toast.success(`${p.name} added`, {
+        description: `${f.sizes.length * new Set(colors).size} variants · ${stock} pcs each in store`,
+        action: { label: 'Print barcodes', onClick: () => navigate(`/barcodes?product=${p.id}`) },
+      })
+      setF(blank())
+      onOpenChange(false)
+    } catch (e) {
+      toast.error('Product not added', { description: errorMessage(e) })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -131,7 +140,7 @@ export function AddProductDialog({ open, onOpenChange }: { open: boolean; onOpen
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={save} disabled={!valid}>Add product</Button>
+          <Button onClick={save} disabled={!valid || saving}>Add product</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

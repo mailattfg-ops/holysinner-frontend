@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Minus, Plus } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -31,26 +32,33 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
     setSku(variantId ?? ''); setTab(mode); setQty('1'); setSign('-'); setReason('Damaged')
   }, [open, variantId, mode])
 
-  const v = useMemo(() => variants.find((x) => x.id === sku.trim().toUpperCase() || x.barcode === sku.trim()), [variants, sku])
+  // Case-insensitive: accessory SKUs end in mixed-case "Free", so uppercasing the input never matched them.
+  const v = useMemo(() => variants.find((x) => x.id.toUpperCase() === sku.trim().toUpperCase() || x.barcode === sku.trim()), [variants, sku])
   const p = v && products.find((x) => x.id === v.productId)
   const n = Math.max(0, Math.floor(Number(qty) || 0))
 
-  const adjust = () => {
+  const adjust = async () => {
     if (!v || !n) return
-    const key = channel === 'store' ? 'stockOffline' : 'stockOnline'
-    const next = Math.max(0, v[key] + (sign === '+' ? n : -n))
-    useStore.getState().updateVariant(v.id, { [key]: next })
-    useStore.getState().log('Stock adjusted', `${v.id} · ${channel} ${sign}${n} (${reason})`)
-    toast.success(`${channel === 'store' ? 'Store' : 'Online'} stock ${sign === '+' ? 'increased' : 'reduced'} by ${n}`, { description: `${p?.name} · ${v.size} / ${v.color} · now ${next}` })
-    onOpenChange(false)
+    try {
+      const fresh = await useStore.getState().adjustStock(v.id, channel, sign === '+' ? n : -n, reason)
+      const now = channel === 'store' ? fresh.stockOffline : fresh.stockOnline
+      toast.success(`${channel === 'store' ? 'Store' : 'Online'} stock ${sign === '+' ? 'increased' : 'reduced'} by ${n}`, { description: `${p?.name} · ${v.size} / ${v.color} · now ${now}` })
+      onOpenChange(false)
+    } catch (e) {
+      toast.error('Stock not changed', { description: errorMessage(e) })
+    }
   }
 
   const avail = v ? (from === 'store' ? v.stockOffline : v.stockOnline) : 0
-  const transfer = () => {
+  const transfer = async () => {
     if (!v || !n || n > avail) return
-    useStore.getState().transferStock(v.id, n, from)
-    toast.success(`Moved ${n} pcs ${from === 'store' ? 'Store → Online' : 'Online → Store'}`, { description: `${p?.name} · ${v.size} / ${v.color}` })
-    onOpenChange(false)
+    try {
+      await useStore.getState().transferStock(v.id, n, from)
+      toast.success(`Moved ${n} pcs ${from === 'store' ? 'Store → Online' : 'Online → Store'}`, { description: `${p?.name} · ${v.size} / ${v.color}` })
+      onOpenChange(false)
+    } catch (e) {
+      toast.error('Stock not moved', { description: errorMessage(e) })
+    }
   }
 
   return (

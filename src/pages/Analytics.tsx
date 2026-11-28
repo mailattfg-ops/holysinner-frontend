@@ -18,6 +18,7 @@ const iso = (d: Date) => format(d, 'yyyy-MM-dd')
 
 export default function AnalyticsPage() {
   const sales = useStore((s) => s.sales)
+  const returns = useStore((s) => s.returns)
   const products = useStore((s) => s.products)
   const variants = useStore((s) => s.variants)
   const customers = useStore((s) => s.customers)
@@ -101,7 +102,7 @@ export default function AnalyticsPage() {
         </TabsContent>
 
         <TabsContent value="reports">
-          <Reports ctx={{ sales, products, customers, range, channel }} />
+          <Reports ctx={{ sales, returns, products, customers, range, channel }} />
         </TabsContent>
       </Tabs>
     </div>

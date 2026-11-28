@@ -2,7 +2,8 @@ import {
   addDays, differenceInCalendarDays, format, startOfDay, startOfMonth, subDays, subMonths, addMonths,
 } from 'date-fns'
 import { saleNet } from '@/lib/store'
-import type { Category, Channel, Customer, Product, Sale, SaleItem, Variant } from '@/lib/types'
+import { gstReport, gstTables } from '@/lib/billing'
+import type { Category, Channel, Customer, Product, ReturnEntry, Sale, SaleItem, Variant } from '@/lib/types'
 
 export type RangeMode = 'daily' | 'weekly' | 'monthly' | 'custom'
 export type ChannelFilter = 'all' | Channel
@@ -138,7 +139,7 @@ export function printReport(title: string, subtitle: string, r: Report) {
 // ---------- reports: one builder, every report is {columns, rows}
 export type ReportKey = 'daily' | 'weekly' | 'monthly' | 'items' | 'categories' | 'payments' | 'gst' | 'customers'
 
-export interface ReportCtx { sales: Sale[]; products: Product[]; customers: Customer[]; range: Range; channel: ChannelFilter }
+export interface ReportCtx { sales: Sale[]; returns: ReturnEntry[]; products: Product[]; customers: Customer[]; range: Range; channel: ChannelFilter }
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 
@@ -183,20 +184,11 @@ export function buildReport(key: ReportKey, ctx: ReportCtx, now = new Date()): R
       const total = [...m.values()].reduce((t, e) => t + e.amt, 0) || 1
       return { columns: ['Mode', 'Transactions', 'Amount (₹)', 'Share %'], rows: [...m].map(([k, e]) => [k.toUpperCase(), e.n, r2(e.amt), r2((e.amt / total) * 100)]) }
     }
-    case 'gst': {
-      const m = new Map<string, { taxable: number; cgst: number; sgst: number; igst: number; units: number }>()
-      for (const l of lines(sales, pmap)) {
-        const k = `${l.product?.hsn ?? '—'}|${l.item.gstRate}`
-        const e = m.get(k) ?? { taxable: 0, cgst: 0, sgst: 0, igst: 0, units: 0 }
-        const tax = l.revenue - l.revenue / (1 + l.item.gstRate / 100)
-        e.taxable += l.revenue - tax; e.units += l.units
-        if (l.sale.interState) e.igst += tax; else { e.cgst += tax / 2; e.sgst += tax / 2 }
-        m.set(k, e)
-      }
-      return {
-        columns: ['HSN', 'GST %', 'Qty', 'Taxable (₹)', 'CGST (₹)', 'SGST (₹)', 'IGST (₹)', 'Total tax (₹)'],
-        rows: [...m].sort().map(([k, e]) => { const [hsn, rate] = k.split('|'); return [hsn, rate, e.units, r2(e.taxable), r2(e.cgst), r2(e.sgst), r2(e.igst), r2(e.cgst + e.sgst + e.igst)] }),
-      }
+    case 'gst': { // the same GSTR-1 HSN table as Finance → GST, limited to the chosen channel
+      const byId = new Map(ctx.sales.map((s) => [s.id, s]))
+      const returned = ctx.returns.map((entry) => ({ entry, sale: byId.get(entry.saleId)! }))
+        .filter(({ entry, sale }) => inWindow({ ...sale, date: entry.date }, ctx.range.from, ctx.range.to, ctx.channel))
+      return gstTables(gstReport(sales, returned, (id) => pmap.get(id)?.hsn ?? '—'), '').hsn
     }
     case 'customers': {
       const m = new Map<string, { bills: number; spend: number; last: string }>()

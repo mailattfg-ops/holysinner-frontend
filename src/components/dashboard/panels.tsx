@@ -71,12 +71,14 @@ export function AlertsCard() {
   const purchases = useStore((s) => s.purchases)
   const trips = useStore((s) => s.trips)
   const deadDays = useStore((s) => s.settings.deadStockDays)
+  const serverDues = useStore((s) => s.supplierDues) // server mode: the total, without the bills
   const a = useMemo(() => {
     const low = variants.filter((v) => v.stockOffline + v.stockOnline <= v.reorderLevel).length
     const last = lastSoldByProduct(sales)
     const cutoff = subDays(new Date(), deadDays).toISOString()
     const pm = productMap(products)
     let deadCount = 0, deadValue = 0
+    const costKnown = products.every((p) => p.cost !== undefined) // the server hides unit cost from counter staff
     const deadProducts = new Set<string>()
     for (const v of variants) {
       const p = pm.get(v.productId)
@@ -85,14 +87,14 @@ export function AlertsCard() {
       deadProducts.add(p.id); deadValue += stock * p.cost
     }
     deadCount = deadProducts.size
-    const dues = purchases.reduce((t, p) => t + Math.max(0, p.total - p.paid), 0)
+    const dues = serverDues ?? purchases.reduce((t, p) => t + Math.max(0, p.total - p.paid), 0)
     const ongoing = trips.filter((t) => t.status === 'ongoing')
-    return { low, deadCount, deadValue, dues, ongoing }
-  }, [variants, products, sales, purchases, trips, deadDays])
+    return { low, deadCount, deadValue, costKnown, dues, ongoing }
+  }, [variants, products, sales, purchases, trips, deadDays, serverDues])
 
   const items = [
     { to: '/inventory', icon: AlertTriangle, label: 'Low stock', value: `${a.low} SKUs`, hint: 'At or below reorder level', hot: a.low > 0 },
-    { to: '/inventory', icon: PackageX, label: 'Dead stock', value: inrShort(a.deadValue), hint: `${a.deadCount} products unsold ${deadDays}+ days`, hot: a.deadCount > 0 },
+    { to: '/inventory', icon: PackageX, label: 'Dead stock', value: a.costKnown ? inrShort(a.deadValue) : `${a.deadCount} products`, hint: `${a.deadCount} products unsold ${deadDays}+ days`, hot: a.deadCount > 0 },
     { to: '/purchases', icon: Truck, label: 'Supplier dues', value: inrShort(a.dues), hint: 'Outstanding payable', hot: a.dues > 0 },
     { to: '/trips', icon: Plane, label: 'Buying trips', value: `${a.ongoing.length} ongoing`, hint: a.ongoing.map((t) => t.city).join(', ') || 'None on the road', hot: false },
   ]

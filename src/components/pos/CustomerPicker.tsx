@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { errorMessage } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import type { Customer } from '@/lib/types'
 
@@ -91,13 +92,17 @@ function AddCustomerDialog({ onClose, seed, onAdded }: { onClose: () => void; se
   }
   const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }))
 
-  const save = () => {
+  const save = async () => {
     setTried(true)
     if (errors.name || errors.phone || errors.email) return
-    const c = addCustomer({ name: f.name.trim(), phone: `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`, city: f.city.trim() || 'Kochi', email: f.email || undefined, birthday: f.birthday || undefined })
-    toast.success(`${c.name} added`, { description: 'Earns 1 point per ₹100 from this bill.' })
-    onAdded(c)
-    onClose()
+    try {
+      const c = await addCustomer({ name: f.name.trim(), phone, city: f.city.trim() || 'Kochi', email: f.email || undefined, birthday: f.birthday || undefined })
+      toast.success(`${c.name} added`, { description: 'Earns 1 point per ₹100 from this bill.' })
+      onAdded(c)
+      onClose()
+    } catch (e) {
+      toast.error('Customer not added', { description: errorMessage(e) })
+    }
   }
   const err = (k: keyof typeof errors) => tried && errors[k] ? <p className="text-xs text-destructive">{errors[k]}</p> : null
 

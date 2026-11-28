@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
+import { errorMessage } from '@/lib/api'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { ArrowUpRight, CheckCircle2, Clock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,7 @@ import { Donut, moneyRow } from '@/components/dashboard/charts'
 import { useStore } from '@/lib/store'
 import { fDate, inr, inrShort } from '@/lib/format'
 import type { Expense, PayMode } from '@/lib/types'
-import { gstLines, inRange, monthWindow } from './money'
+import { inRange, monthWindow } from './money'
 
 type Range = { from: Date; to: Date }
 
@@ -29,15 +30,19 @@ function AddExpense() {
   const addExpense = useStore((s) => s.addExpense)
   const [open, setOpen] = useState(false)
   const [f, setF] = useState({ category: 'Misc' as Expense['category'], amount: '', note: '', date: format(new Date(), 'yyyy-MM-dd') })
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const amount = Number(f.amount)
     if (!(amount > 0)) return toast.error('Enter an amount above ₹0')
     const d = new Date(`${f.date}T12:00:00`)
-    addExpense({ category: f.category, amount, note: f.note.trim() || f.category, date: d.toISOString() })
-    toast.success(`${f.category} expense of ${inr(amount)} recorded`)
-    setOpen(false)
-    setF((x) => ({ ...x, amount: '', note: '' }))
+    try {
+      await addExpense({ category: f.category, amount, note: f.note.trim() || f.category, date: d.toISOString() })
+      toast.success(`${f.category} expense of ${inr(amount)} recorded`)
+      setOpen(false)
+      setF((x) => ({ ...x, amount: '', note: '' }))
+    } catch (err) {
+      toast.error('Expense not saved', { description: errorMessage(err) })
+    }
   }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -121,7 +126,7 @@ export function PayrollTab() {
   const payments = useStore((s) => s.salaryPayments)
   const paySalary = useStore((s) => s.paySalary)
   const months = [monthWindow(-1), monthWindow(0)]
-  const staff = users.filter((u) => u.salary > 0)
+  const staff = users.filter((u) => u.salary > 0 && u.active !== false) // the server refuses salary for a deactivated user
   const paid = useMemo(() => new Map(payments.map((p) => [`${p.userId}|${p.month}`, p])), [payments])
   const payroll = staff.reduce((t, u) => t + u.salary, 0)
   return (
@@ -153,7 +158,10 @@ export function PayrollTab() {
                     </span>
                   ) : (
                     <Button key={m.key} size="sm" variant="outline" className="gap-1.5"
-                      onClick={() => { paySalary(u.id, m.key); toast.success(`${u.name.split(' ')[0]}'s ${m.label} salary paid · ${inr(u.salary)}`) }}>
+                      onClick={() => paySalary(u.id, m.key).then(
+                        () => toast.success(`${u.name.split(' ')[0]}'s ${m.label} salary paid · ${inr(u.salary)}`),
+                        (e) => toast.error('Salary not paid', { description: errorMessage(e) }),
+                      )}>
                       <Clock className="size-3.5 text-primary" />Pay {m.label}
                     </Button>
                   )
@@ -222,66 +230,6 @@ export function PurchasesTab() {
         </CardContent>
       </Card>
     </div>
-  )
-}
-
-export function GstTab({ range }: { range: Range }) {
-  const sales = useStore((s) => s.sales)
-  const { slabs, tot } = useMemo(() => {
-    const m = new Map<number, { rate: number; taxable: number; cgst: number; sgst: number; igst: number }>()
-    for (const s of sales) {
-      if (!inRange(s.date, range.from, range.to)) continue
-      for (const l of gstLines(s)) {
-        const r = m.get(l.rate) ?? { rate: l.rate, taxable: 0, cgst: 0, sgst: 0, igst: 0 }
-        r.taxable += l.taxable
-        if (l.igst) r.igst += l.tax; else { r.cgst += l.tax / 2; r.sgst += l.tax / 2 }
-        m.set(l.rate, r)
-      }
-    }
-    const slabs = [...m.values()].sort((a, b) => a.rate - b.rate)
-    const tot = slabs.reduce((t, r) => ({ taxable: t.taxable + r.taxable, cgst: t.cgst + r.cgst, sgst: t.sgst + r.sgst, igst: t.igst + r.igst }), { taxable: 0, cgst: 0, sgst: 0, igst: 0 })
-    return { slabs, tot }
-  }, [sales, range])
-  const cols = ['taxable', 'cgst', 'sgst', 'igst'] as const
-  const head = { taxable: 'Taxable value', cgst: 'CGST', sgst: 'SGST', igst: 'IGST' }
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>GST summary · output tax</CardTitle>
-        <CardDescription>Back-calculated from GST-inclusive prices after discounts. Intra-state (Kerala) → CGST + SGST, inter-state online orders → IGST.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[['Total output GST', tot.cgst + tot.sgst + tot.igst], ['CGST', tot.cgst], ['SGST', tot.sgst], ['IGST', tot.igst]].map(([l, v], i) => (
-            <div key={l} className={i ? 'rounded-xl border p-3' : 'rounded-xl bg-primary p-3 text-primary-foreground'}>
-              <p className="text-[11px] uppercase tracking-wider opacity-75">{l}</p>
-              <p className="tabular text-lg font-semibold">{inr(Number(v))}</p>
-            </div>
-          ))}
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-sm">
-            <thead><tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
-              <th className="py-2 font-medium">Slab</th>{cols.map((c) => <th key={c} className="py-2 text-right font-medium">{head[c]}</th>)}<th className="py-2 text-right font-medium">Total tax</th>
-            </tr></thead>
-            <tbody className="tabular">
-              {slabs.map((r) => (
-                <tr key={r.rate} className="border-b">
-                  <td className="py-2.5"><Badge variant={r.rate === 18 ? 'default' : 'secondary'}>{r.rate}%</Badge></td>
-                  {cols.map((c) => <td key={c} className="py-2.5 text-right">{inr(r[c], c !== 'taxable')}</td>)}
-                  <td className="py-2.5 text-right font-medium">{inr(r.cgst + r.sgst + r.igst, true)}</td>
-                </tr>
-              ))}
-              <tr className="font-semibold">
-                <td className="py-2.5">Total</td>{cols.map((c) => <td key={c} className="py-2.5 text-right">{inr(tot[c], c !== 'taxable')}</td>)}
-                <td className="py-2.5 text-right">{inr(tot.cgst + tot.sgst + tot.igst, true)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p className="text-xs text-muted-foreground">Slabs: apparel & footwear ≤ ₹2,500/piece at 5%, above at 18%. Input tax credit on purchases not netted here.</p>
-      </CardContent>
-    </Card>
   )
 }
 

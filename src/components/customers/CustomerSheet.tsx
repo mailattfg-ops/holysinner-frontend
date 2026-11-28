@@ -10,11 +10,13 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Textarea } from '@/components/ui/textarea'
 import { stagger } from '@/components/common'
 import { useIsDesktop } from '@/components/trips/kit'
+import { errorMessage } from '@/lib/api'
 import { productMap, saleNet, useStore } from '@/lib/store'
 import { fDate, fDateTime, inr, initials, num } from '@/lib/format'
 import type { Customer } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { BDAY_RE, PHONE_RE, cleanPhone } from './AddCustomerDialog'
+import { cleanPhone, PHONE_RE } from '@/lib/format'
+import { BDAY_RE } from './AddCustomerDialog'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fBday = (b: string) => `${Number(b.slice(3))} ${MONTHS[Number(b.slice(0, 2)) - 1]}`
@@ -67,16 +69,20 @@ function Profile({ c }: { c: Customer }) {
     ? `Hi ${first}! 🎂 Happy birthday in advance from ${shopName}. Here's a little gift: use code ${offer?.code ?? 'HOLY15'} on your next visit. See you at the store!`
     : `Hi ${first}! New arrivals just landed at ${shopName} — fresh shirts, denims and sneakers. Use code ${offer?.code ?? 'HOLY15'} for a special discount. Drop in soon!`
 
-  const save = () => {
+  const save = async () => {
     const phone = cleanPhone(f.phone)
     if (!f.name.trim()) return toast.error('Name is required')
     if (!PHONE_RE.test(phone)) return toast.error('Enter a valid 10-digit mobile number')
     const dup = useStore.getState().customers.find((x) => x.phone === phone && x.id !== c.id)
     if (dup) return toast.error(`${phone} already belongs to ${dup.name}`)
     if (f.birthday && !BDAY_RE.test(f.birthday)) return toast.error('Birthday should be MM-DD, e.g. 08-21')
-    updateCustomer(c.id, { name: f.name.trim(), phone, email: f.email.trim() || undefined, city: f.city.trim(), birthday: f.birthday || undefined, notes: f.notes.trim() || undefined })
-    toast.success('Customer updated')
-    setEditing(false)
+    try {
+      await updateCustomer(c.id, { name: f.name.trim(), phone, email: f.email.trim() || undefined, city: f.city.trim(), birthday: f.birthday || undefined, notes: f.notes.trim() || undefined })
+      toast.success('Customer updated')
+      setEditing(false)
+    } catch (e) {
+      toast.error('Changes not saved', { description: errorMessage(e) })
+    }
   }
 
   const copyCode = async () => {

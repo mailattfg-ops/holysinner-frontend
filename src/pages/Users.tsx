@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Eye, History, Info, Phone, ShieldCheck, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
+import { errorMessage, serverMode } from '@/lib/api'
 import { PageHeader, stagger } from '@/components/common'
 import { Avatar } from '@/components/AppShell'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { AccessCards, AccessMatrix, PRESETS, PresetSelect } from '@/components/users/access'
+import { AccountActions } from '@/components/users/AccountActions'
 import { NAV } from '@/lib/nav'
 import { useStore } from '@/lib/store'
 import { fAgo, inr } from '@/lib/format'
@@ -27,25 +29,26 @@ const roleTone: Record<Role, string> = {
 
 function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const addUser = useStore((s) => s.addUser)
-  const log = useStore((s) => s.log)
-  const blank = { name: '', phone: '', role: 'Cashier' as Role, salary: '', sharePct: '', preset: 'Cashier' }
+  const blank = { name: '', phone: '', pin: '', role: 'Cashier' as Role, salary: '', preset: 'Cashier' }
   const [f, setF] = useState(blank)
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
-  const valid = f.name.trim().length > 1 && /^\d{10}$/.test(f.phone)
+  const valid = f.name.trim().length > 1 && /^\d{10}$/.test(f.phone) && (!serverMode || /^\d{4,6}$/.test(f.pin))
 
-  const submit = () => {
+  // Profit shares are set in Investors → Edit, which keeps the split at exactly 100%.
+  const submit = async () => {
     if (!valid) return
-    const investor = f.role === 'Investor'
-    addUser({
-      name: f.name.trim(), phone: f.phone, role: f.role,
-      salary: investor ? 0 : Number(f.salary) || 0,
-      sharePct: investor ? Number(f.sharePct) || 0 : undefined,
-      modules: f.role === 'Owner' ? NAV.map((n) => n.key) : PRESETS[f.preset] ?? PRESETS.Cashier,
-      hue: Math.floor(Math.random() * 360),
-    })
-    log('User added', `${f.name.trim()} · ${f.role}`)
-    toast.success(`${f.name.trim()} added`, { description: `${f.role} · access ready` })
-    setF(blank); onOpenChange(false)
+    try {
+      await addUser({
+        name: f.name.trim(), phone: f.phone, role: f.role,
+        salary: f.role === 'Investor' ? 0 : Number(f.salary) || 0,
+        modules: f.role === 'Owner' ? NAV.map((n) => n.key) : PRESETS[f.preset] ?? PRESETS.Cashier,
+        hue: Math.floor(Math.random() * 360),
+      }, f.pin)
+      toast.success(`${f.name.trim()} added`, { description: `${f.role} · access ready` })
+      setF(blank); onOpenChange(false)
+    } catch (e) {
+      toast.error('User not added', { description: errorMessage(e) })
+    }
   }
 
   return (
@@ -65,8 +68,11 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
               <SelectContent>{ROLES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent>
             </Select>
           </div>
+          {serverMode && (
+            <div className="space-y-1.5"><Label htmlFor="nu-pin">Login PIN (4–6 digits)</Label><Input id="nu-pin" inputMode="numeric" maxLength={6} value={f.pin} onChange={(e) => set({ pin: e.target.value.replace(/\D/g, '') })} placeholder="••••" /></div>
+          )}
           {f.role === 'Investor'
-            ? <div className="space-y-1.5"><Label htmlFor="nu-share">Profit share %</Label><Input id="nu-share" type="number" min={0} max={100} value={f.sharePct} onChange={(e) => set({ sharePct: e.target.value })} placeholder="10" /></div>
+            ? <p className="self-end text-xs text-muted-foreground">Set their profit share in Investors → Edit.</p>
             : <div className="space-y-1.5"><Label htmlFor="nu-sal">Monthly salary (₹)</Label><Input id="nu-sal" type="number" min={0} value={f.salary} onChange={(e) => set({ salary: e.target.value })} placeholder="18000" /></div>}
           {f.role !== 'Owner' && (
             <div className="space-y-1.5">
@@ -84,9 +90,10 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   )
 }
 
-function UserCard({ u, onPreview }: { u: User; onPreview: () => void }) {
+function UserCard({ u, onPreview, manage }: { u: User; onPreview: () => void; manage: boolean }) {
+  const inactive = u.active === false
   return (
-    <Card className="chrome-border h-full py-4">
+    <Card className={`chrome-border h-full py-4 ${inactive ? 'opacity-60' : ''}`}>
       <CardContent className="flex h-full flex-col gap-3 px-4">
         <div className="flex items-center gap-3">
           <Avatar user={u} className="size-10 text-sm" />
@@ -94,14 +101,17 @@ function UserCard({ u, onPreview }: { u: User; onPreview: () => void }) {
             <p className="truncate font-medium">{u.name}</p>
             <p className="flex items-center gap-1 text-xs text-muted-foreground"><Phone className="size-3" />{u.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}</p>
           </div>
-          <Badge variant="outline" className={roleTone[u.role]}>{u.role}</Badge>
+          {inactive ? <Badge variant="outline">Inactive</Badge> : <Badge variant="outline" className={roleTone[u.role]}>{u.role}</Badge>}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {u.salary > 0 && <span>Salary <span className="font-medium text-foreground tabular">{inr(u.salary)}</span>/mo</span>}
           {u.sharePct ? <span>Share <span className="font-medium text-foreground tabular">{u.sharePct}%</span></span> : null}
           <span><span className="font-medium text-foreground tabular">{u.modules.length}</span>/{NAV.length} modules</span>
         </div>
-        <Button variant="outline" size="sm" className="mt-auto" onClick={onPreview}><Eye className="size-3.5" />Preview as {u.name.split(' ')[0]}</Button>
+        <div className="mt-auto grid gap-1">
+          <Button variant="outline" size="sm" disabled={inactive} onClick={onPreview}><Eye className="size-3.5" />Preview as {u.name.split(' ')[0]}</Button>
+          {manage && <AccountActions u={u} />}
+        </div>
       </CardContent>
     </Card>
   )
@@ -111,7 +121,11 @@ export default function UsersPage() {
   const users = useStore((s) => s.users)
   const audit = useStore((s) => s.audit)
   const setUser = useStore((s) => s.setUser)
+  const sessionUserId = useStore((s) => s.sessionUserId)
   const navigate = useNavigate()
+  // Only the logged-in owner manages accounts (the API allows only owners), and never their own.
+  const isOwner = users.find((u) => u.id === sessionUserId)?.role === 'Owner'
+  const canManage = (u: User) => serverMode && isOwner && u.id !== sessionUserId
   const [adding, setAdding] = useState(false)
   const [who, setWho] = useState('all')
   const umap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users])
@@ -133,7 +147,7 @@ export default function UsersPage() {
         <AnimatePresence>
           {users.map((u) => (
             <motion.div key={u.id} variants={stagger.item} layout exit={{ opacity: 0, scale: 0.96 }}>
-              <UserCard u={u} onPreview={() => preview(u)} />
+              <UserCard u={u} onPreview={() => preview(u)} manage={canManage(u)} />
             </motion.div>
           ))}
         </AnimatePresence>
@@ -147,10 +161,12 @@ export default function UsersPage() {
         <CardContent>
           <AccessMatrix users={users} />
           <AccessCards users={users} />
-          <p className="mt-4 flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0" />
-            Demo uses a user switcher; the full build adds secure login (OTP/password) and per-branch roles.
-          </p>
+          {!serverMode && (
+            <p className="mt-4 flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              Demo uses a user switcher; the full build adds secure login (OTP/password) and per-branch roles.
+            </p>
+          )}
         </CardContent>
       </Card>
 
