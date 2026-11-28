@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/api'
+import { useSaving } from '@/lib/useSaving'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ const plusDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00`)
 export function PlanTripDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const allUsers = useStore((s) => s.users)
   const addTrip = useStore((s) => s.addTrip)
+  const [saving, guard] = useSaving()
   const staff = useMemo(() => allUsers.filter((u) => u.salary > 0 && u.active !== false), [allUsers])
   const blank = () => ({
     staffId: staff.find((u) => u.role === 'Purchase')?.id ?? staff[0]?.id ?? '', city: '', state: 'Gujarat',
@@ -73,7 +75,7 @@ export function PlanTripDialog({ open, onOpenChange }: { open: boolean; onOpenCh
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={save}>Plan trip</Button>
+          <Button onClick={() => guard(save)} disabled={saving}>Plan trip</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

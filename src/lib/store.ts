@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { allocateFifo, computeBill, ean13, gstRateFor, pointsEarned, returnLineAmount, variantSkus } from './billing'
+import { allocateFifo, computeBill, ean13, gstRateFor, pointsEarned, returnAmounts, variantSkus } from './billing'
 import { api, serverMode, type Bootstrap } from './api'
 import { buildSeed, SETTINGS, type SeedData } from './seed'
 import type {
@@ -178,10 +178,8 @@ export const useStore = create<State>()(
         const { saleId, items, mode, reason } = input
         const s = get()
         const sale = s.sales.find((x) => x.id === saleId)!
-        const lines = items.map((i) => {
-          const it = sale.items.find((x) => x.variantId === i.variantId)!
-          return { ...i, amount: returnLineAmount(it.price, i.qty, sale) }
-        })
+        const amounts = returnAmounts(items.map((i) => ({ price: sale.items.find((x) => x.variantId === i.variantId)!.price, qty: i.qty })), sale, refundedOn(s.returns, saleId))
+        const lines = items.map((i, k) => ({ ...i, amount: amounts[k]! }))
         const amount = lines.reduce((t, l) => t + l.amount, 0)
         const creditNoteNo = mode === 'credit-note' ? `CN-${101 + s.creditNotes.length}` : undefined
         const entry: ReturnEntry = { id: uid('r'), saleId, date: nowIso(), items: lines, mode, amount, creditNoteNo, reason, userId: s.currentUserId }
@@ -395,6 +393,8 @@ export const useStore = create<State>()(
 )
 
 // ---------- shared selectors / helpers (pure; use with useMemo on store slices)
+// What a bill has refunded so far: the cap for its next return (returnAmounts).
+export const refundedOn = (returns: ReturnEntry[], saleId: string) => returns.filter((r) => r.saleId === saleId).reduce((t, r) => t + r.amount, 0)
 export const variantMap = (vs: Variant[]) => new Map(vs.map((v) => [v.id, v]))
 export const productMap = (ps: Product[]) => new Map(ps.map((p) => [p.id, p]))
 

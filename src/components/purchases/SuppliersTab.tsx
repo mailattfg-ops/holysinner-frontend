@@ -34,16 +34,20 @@ export function SuppliersTab() {
 
   const due = paying ? rows.find((r) => r.s.id === paying.id)?.due ?? 0 : 0
 
+  const [saving, setSaving] = useState(false) // a second tap while the server answers would pay twice
   const pay = async () => {
-    if (!paying) return
+    if (!paying || saving) return
     const asked = Math.min(Number(amount) || 0, due)
     if (asked <= 0) return toast.error('Enter an amount up to the outstanding balance')
+    setSaving(true)
     try {
       const paidTotal = await paySupplier(paying.id, asked) // settles the oldest unpaid bills first
       toast.success(`Paid ${inr(paidTotal)} to ${paying.name}`, { description: `Balance due: ${inr(due - paidTotal)}` })
       setPaying(null); setAmount('')
     } catch (e) {
       toast.error('Payment not saved', { description: errorMessage(e) })
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -95,7 +99,7 @@ export function SuppliersTab() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPaying(null)}>Cancel</Button>
-            <Button onClick={pay}>Pay {inr(Math.min(Number(amount) || 0, due))}</Button>
+            <Button onClick={pay} disabled={saving}>Pay {inr(Math.min(Number(amount) || 0, due))}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { loadBootstrap, refreshSession, serverMode } from '@/lib/api'
@@ -18,8 +18,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
     setPhase('ready')
   }
 
+  const started = useRef(false) // React's dev mode runs effects twice; load the ~2.5 MB bootstrap once
   useEffect(() => {
-    if (!serverMode) return
+    if (!serverMode || started.current) return
+    started.current = true
     refreshSession()
       .then((user) => (user ? enter() : setPhase('signed-out')))
       .catch((err: Error) => { toast.error(err.message); setPhase('signed-out') })

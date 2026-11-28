@@ -23,7 +23,12 @@ async function startNative(video: HTMLVideoElement, onCode: OnCode, live: () => 
   const stop = () => { running = false; stream.getTracks().forEach((t) => t.stop()) }
   if (!live()) return stop
   video.srcObject = stream
-  await video.play()
+  try {
+    await video.play()
+  } catch (e) {
+    stop() // e.g. the dialog closed mid-start: the camera was already on, so switch it off before giving up
+    throw e
+  }
   const detector = new Native({ formats: FORMATS })
   const tick = async () => {
     if (!running) return

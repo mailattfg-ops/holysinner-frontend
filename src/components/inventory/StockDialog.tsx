@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ProductThumb } from '@/components/common'
 import { useStore } from '@/lib/store'
+import { useSaving } from '@/lib/useSaving'
 import type { Channel } from '@/lib/types'
 
 const REASONS = ['Damaged', 'Recount', 'Gift', 'New stock'] as const
@@ -24,6 +25,7 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
   const [channel, setChannel] = useState<Channel>('store')
   const [sign, setSign] = useState<'+' | '-'>('-')
   const [qty, setQty] = useState('1')
+  const [saving, guard] = useSaving()
   const [reason, setReason] = useState<string>('Damaged')
   const [from, setFrom] = useState<Channel>('store')
 
@@ -117,7 +119,7 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
                 </button>
               ))}
             </div>
-            <DialogFooter><Button onClick={adjust} disabled={!v || !n}>Save adjustment</Button></DialogFooter>
+            <DialogFooter><Button onClick={() => guard(adjust)} disabled={!v || !n || saving}>Save adjustment</Button></DialogFooter>
           </TabsContent>
 
           <TabsContent value="transfer" className="grid gap-3 pt-2">
@@ -130,7 +132,7 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
               <span className="text-xs text-muted-foreground">of {avail} available in {from}</span>
             </div>
             {n > avail && <p className="text-xs text-primary">Not enough stock in {from}.</p>}
-            <DialogFooter><Button onClick={transfer} disabled={!v || !n || n > avail}>Move stock</Button></DialogFooter>
+            <DialogFooter><Button onClick={() => guard(transfer)} disabled={!v || !n || n > avail || saving}>Move stock</Button></DialogFooter>
           </TabsContent>
         </Tabs>
       </DialogContent>

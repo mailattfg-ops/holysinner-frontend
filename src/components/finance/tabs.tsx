@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/api'
+import { useSaving } from '@/lib/useSaving'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { ArrowUpRight, CheckCircle2, Clock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -30,6 +31,7 @@ function AddExpense() {
   const addExpense = useStore((s) => s.addExpense)
   const [open, setOpen] = useState(false)
   const [f, setF] = useState({ category: 'Misc' as Expense['category'], amount: '', note: '', date: format(new Date(), 'yyyy-MM-dd') })
+  const [saving, guard] = useSaving()
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const amount = Number(f.amount)
@@ -48,7 +50,7 @@ function AddExpense() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button size="sm" className="gap-1.5"><Plus className="size-4" />Add expense</Button></DialogTrigger>
       <DialogContent className="sm:max-w-md">
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={(e) => { e.preventDefault(); void guard(() => submit(e)) }} className="space-y-4">
           <DialogHeader><DialogTitle>New expense</DialogTitle><DialogDescription>Shop running costs — shows up in P&L immediately.</DialogDescription></DialogHeader>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -71,7 +73,7 @@ function AddExpense() {
             <Label htmlFor="exp-note">Note</Label>
             <Input id="exp-note" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="e.g. Diwali window display" />
           </div>
-          <DialogFooter><Button type="submit">Save expense</Button></DialogFooter>
+          <DialogFooter><Button type="submit" disabled={saving}>Save expense</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

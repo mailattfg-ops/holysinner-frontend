@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { computeBill, gstRateFor } from '@/lib/billing'
+import { computeBill, gstRateFor, redeemablePoints } from '@/lib/billing'
 import { inr } from '@/lib/format'
 import { productMap, useStore, variantMap, type CartLine } from '@/lib/store'
 import type { PayMode } from '@/lib/types'
@@ -41,7 +41,7 @@ export function useBill() {
   const manualDiscount = n(manual)
   const pre = computeBill(rows, { offer, manualDiscount })
   const pointsToRedeem = redeem && customer
-    ? Math.max(0, Math.min(customer.loyaltyPoints, Math.floor((pre.subtotal - pre.offerDiscount - pre.manualDiscount) / pointValue)))
+    ? redeemablePoints(customer.loyaltyPoints, pre.subtotal - pre.offerDiscount - pre.manualDiscount, pointValue)
     : 0
   const totals = computeBill(rows, { offer, manualDiscount, pointsRedeemed: pointsToRedeem * pointValue })
   const items = lines.reduce((t, l) => t + l.qty, 0)

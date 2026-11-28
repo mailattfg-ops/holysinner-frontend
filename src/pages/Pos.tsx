@@ -15,7 +15,7 @@ import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { errorMessage } from '@/lib/api'
+import { ApiError, errorMessage } from '@/lib/api'
 import { fAgo, inr } from '@/lib/format'
 import { useStore, type CartLine } from '@/lib/store'
 import type { Sale } from '@/lib/types'
@@ -57,7 +57,8 @@ export default function PosPage() {
       setSheet(false)
       setDone({ sale, change: Math.max(0, bill.change) })
     } catch (e) {
-      toast.error('Bill not saved', { description: errorMessage(e) })
+      // A dropped connection may have saved the bill anyway: don't tell the cashier it wasn't.
+      toast.error(e instanceof ApiError && e.code === 'offline' ? 'Bill may have been saved' : 'Bill not saved', { description: errorMessage(e) })
     } finally {
       charging.current = false
     }

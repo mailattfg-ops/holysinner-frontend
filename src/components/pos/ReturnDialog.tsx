@@ -9,9 +9,9 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { errorMessage } from '@/lib/api'
-import { returnLineAmount } from '@/lib/billing'
+import { returnAmounts } from '@/lib/billing'
 import { fDateTime, inr } from '@/lib/format'
-import { productMap, useStore } from '@/lib/store'
+import { productMap, refundedOn, useStore } from '@/lib/store'
 import type { ReturnEntry, Sale } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { PrintRoot, usePrint } from './print'
@@ -45,7 +45,8 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const [job, print] = usePrint<'cn'>()
 
   const picked = sale.items.filter((i) => qty[i.variantId] > 0)
-  const amount = picked.reduce((t, i) => t + returnLineAmount(i.price, qty[i.variantId], sale), 0)
+  const refunded = useStore((s) => refundedOn(s.returns, sale.id))
+  const amount = returnAmounts(picked.map((i) => ({ price: i.price, qty: qty[i.variantId] })), sale, refunded).reduce((t, a) => t + a, 0)
 
   const [saving, setSaving] = useState(false) // one return per tap, even while the server answers
   const confirm = async () => {

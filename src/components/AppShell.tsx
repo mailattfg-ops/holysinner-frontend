@@ -12,8 +12,9 @@ import {
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from '@/components/ui/command'
+import { toast } from 'sonner'
 import { Logo, spring } from '@/components/common'
-import { logout, serverMode } from '@/lib/api'
+import { errorMessage, logout, serverMode } from '@/lib/api'
 import { MOBILE_PRIORITY, NAV, type NavItem } from '@/lib/nav'
 import { lastSoldByProduct, useCurrentUser, useStore } from '@/lib/store'
 import { initials } from '@/lib/format'
@@ -135,8 +136,12 @@ function SessionMenu() {
   const setUser = useStore((s) => s.setUser)
   const navigate = useNavigate()
   const signOut = async () => {
-    await logout()
-    window.location.assign('/') // a fresh page load clears every slice of the store
+    try {
+      await logout()
+      window.location.assign('/') // a fresh page load clears every slice of the store
+    } catch (e) {
+      toast.error('Not logged out', { description: errorMessage(e) })
+    }
   }
   return (
     <>
