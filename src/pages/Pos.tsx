@@ -14,7 +14,6 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ApiError, errorMessage } from '@/lib/api'
 import { fAgo, inr } from '@/lib/format'
 import { useStore, type CartLine } from '@/lib/store'
@@ -29,20 +28,25 @@ export default function PosPage() {
   const bill = useBill()
   const checkout = useStore((s) => s.checkout)
   const customers = useStore((s) => s.customers)
+  const creditNotes = useStore((s) => s.creditNotes)
   const scanRef = useRef<HTMLInputElement>(null)
   const [sheet, setSheet] = useState(false)
   const [done, setDone] = useState<{ sale: Sale; change: number } | null>(null)
   const [held, setHeld] = useState<Held[]>(readHeld)
   const [params, setParams] = useSearchParams()
 
-  // /pos?customer=<id> (from Returns → exchange) preselects the customer
+  // /pos?customer=<id>&cn=<no> (from Returns → exchange): the customer is picked and the exchange credit applied
   const preCustomer = params.get('customer')
+  const preNote = params.get('cn')
   useEffect(() => {
-    if (!preCustomer) return
+    if (!preCustomer && !preNote) return
     const c = customers.find((x) => x.id === preCustomer)
-    if (c) { bill.setCustomerId(c.id); toast.info(`Exchange bill for ${c.name}`) }
+    if (c) bill.setCustomerId(c.id)
+    const note = creditNotes.find((x) => x.no === preNote)
+    if (note) bill.setPay({ ...bill.pay, cnNo: note.no })
+    toast.info(`Exchange bill${c ? ` for ${c.name}` : ''}`, { description: note ? `${note.no} (${inr(note.balance)}) is taken off the replacement` : undefined })
     setParams({}, { replace: true })
-  }, [preCustomer]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [preCustomer, preNote]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const charging = useRef(false) // a second F9 / tap while the server answers must not bill twice
   const charge = async () => {
@@ -51,11 +55,16 @@ export default function PosPage() {
     charging.current = true
     try {
       const sale = await checkout({
-        lines: bill.lines, customerId: bill.customerId, offerCode: bill.offerCode, manualDiscount: bill.totals.manualDiscount,
+        // An offer the cart has dropped below (the panel says "Add ₹X more") gives nothing, so it isn't sent:
+        // the server would refuse the whole bill for it.
+        lines: bill.lines, customerId: bill.customerId, offerCode: bill.totals.offerDiscount > 0 ? bill.offerCode : undefined,
+        manualDiscount: bill.totals.manualDiscount,
         pointsToRedeem: bill.pointsToRedeem, payments: bill.payments, creditNoteNo: bill.cn?.no,
       })
       setSheet(false)
       setDone({ sale, change: Math.max(0, bill.change) })
+      const left = bill.cn ? bill.cn.balance - bill.cnAmount : 0
+      if (left > 0) toast.info(`${bill.cn!.no} keeps ${inr(left)}`, { description: 'The customer can use it on a later bill.' })
     } catch (e) {
       // A dropped connection may have saved the bill anyway: don't tell the cashier it wasn't.
       toast.error(e instanceof ApiError && e.code === 'offline' ? 'Bill may have been saved' : 'Bill not saved', { description: errorMessage(e) })
@@ -96,17 +105,13 @@ export default function PosPage() {
     <div className="pb-20 lg:pb-0">
       <PageHeader
         title="POS Billing"
-        description="Scan, bill and print in seconds. Stock updates live across store & Shopify."
+        description="Scan, bill and print in seconds. Stock updates live across store & online."
         actions={
           <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
-                  <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /><Printer className="size-3.5" />Printer: TVS RP-3160 · USB
-                </span>
-              </TooltipTrigger>
-              <TooltipContent>Demo uses the browser print dialog. Direct ESC/POS printing via WebUSB comes in the full build.</TooltipContent>
-            </Tooltip>
+            {/* No printer status: bills print through the browser's dialog, so the app can't know what's connected. */}
+            <span className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+              <Printer className="size-3.5" />Prints via the browser
+            </span>
             <Button variant="outline" size="sm" onClick={hold}><PauseCircle />Hold</Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -152,7 +157,7 @@ export default function PosPage() {
                   className="tabular absolute -top-2 -right-2.5 grid size-4.5 min-w-4.5 place-items-center rounded-full bg-white px-1 text-[10px] font-bold text-primary">{bill.items}</motion.span>
               </span>
               <span className="text-sm font-medium">{bill.items ? 'View bill' : 'Cart empty'}</span>
-              <span className="tabular ml-auto text-lg font-bold">{inr(bill.totals.total)}</span>
+              <span className="tabular ml-auto text-lg font-bold">{inr(bill.due)}</span>
               <ChevronUp className="size-4" />
             </motion.button>
           )}

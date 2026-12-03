@@ -13,7 +13,9 @@ import { gstRateFor } from '@/lib/billing'
 import { inr } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import type { Category, Product } from '@/lib/types'
-import { CATEGORIES, HSN, SIZE_PRESET, marginPct } from './lib'
+import { useSaving } from '@/lib/useSaving'
+import { marginPct } from './lib'
+import { CATEGORIES, HSN, SIZE_PRESET } from '@/lib/catalog'
 
 const blank = () => ({
   name: '', brand: 'Holysinner', category: 'T-Shirts' as Category, gender: 'Unisex' as Product['gender'],
@@ -39,11 +41,10 @@ export function AddProductDialog({ open, onOpenChange }: { open: boolean; onOpen
     } else if (e.key === 'Backspace' && !f.colorDraft) set({ colors: f.colors.slice(0, -1) })
   }
 
-  const [saving, setSaving] = useState(false) // one product per tap, even while the server answers
-  const save = async () => {
-    if (!valid || saving) return
+  const [saving, guard] = useSaving() // one product per tap, even while the server answers
+  const save = () => guard(async () => {
+    if (!valid) return
     const stock = Math.max(0, Math.floor(Number(f.stock) || 0))
-    setSaving(true)
     try {
       const p = await useStore.getState().addProduct(
         { name: f.name.trim(), brand: f.brand.trim(), category: f.category, gender: f.gender, cost, price, mrp: Math.max(mrp, price), supplierId: f.supplierId, hsn: HSN[f.category] },
@@ -57,10 +58,8 @@ export function AddProductDialog({ open, onOpenChange }: { open: boolean; onOpen
       onOpenChange(false)
     } catch (e) {
       toast.error('Product not added', { description: errorMessage(e) })
-    } finally {
-      setSaving(false)
     }
-  }
+  })
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

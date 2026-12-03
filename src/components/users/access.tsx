@@ -23,7 +23,7 @@ export const PRESETS: Record<string, ModuleKey[]> = {
   Investor: ['dashboard', 'analytics', 'investors'],
 }
 
-export const presetOf = (mods: ModuleKey[]) =>
+const presetOf = (mods: ModuleKey[]) =>
   Object.entries(PRESETS).find(([, p]) => p.length === mods.length && p.every((k) => mods.includes(k)))?.[0] ?? 'Custom'
 
 const ordered = (set: Set<ModuleKey>) => ALL.filter((k) => set.has(k))

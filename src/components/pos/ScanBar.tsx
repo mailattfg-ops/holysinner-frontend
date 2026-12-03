@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ProductThumb, spring } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { serverMode } from '@/lib/api'
 import { inr } from '@/lib/format'
 import { productMap, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -75,7 +76,8 @@ export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => voi
           <ToggleGroupItem value="type" className="gap-1.5 px-3"><Keyboard className="size-3.5" />Type</ToggleGroupItem>
         </ToggleGroup>
         <div className="ml-auto flex gap-1.5">
-          <Button size="sm" variant="outline" onClick={simulate} disabled={busy}><Sparkles className="text-primary" />Simulate scan</Button>
+          {/* Demo only: it drops a random in-stock item into the cart, which a real till must never do by accident. */}
+          {!serverMode && <Button size="sm" variant="outline" onClick={simulate} disabled={busy}><Sparkles className="text-primary" />Simulate scan</Button>}
           <Button size="icon-sm" variant="outline" aria-label="Scan with camera" onClick={() => setCamera(true)}><Camera /></Button>
         </div>
       </div>

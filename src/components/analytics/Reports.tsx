@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { stagger } from '@/components/common'
 import { fDate } from '@/lib/format'
-import { buildReport, downloadCsv, printReport, type ReportCtx, type ReportKey } from './lib'
+import { buildReport, printReport, type ReportCtx, type ReportKey } from './lib'
+import { downloadCsv } from '@/lib/download'
 
 const REPORTS: { key: ReportKey; title: string; desc: string; icon: typeof Receipt; period: 'fixed' | 'range' }[] = [
   { key: 'daily', title: 'Daily sales report', desc: "Every bill raised today with GST and payment mode — the end-of-day cash-up sheet.", icon: Receipt, period: 'fixed' },
@@ -29,7 +30,8 @@ export default function Reports({ ctx }: { ctx: ReportCtx }) {
   const sub = (r: (typeof REPORTS)[number]) => `${r.period === 'range' ? rangeLabel : 'Generated ' + fDate(new Date())} · ${ctx.channel === 'all' ? 'All channels' : ctx.channel === 'store' ? 'Store' : 'Online'}`
 
   const download = (r: (typeof REPORTS)[number]) => {
-    downloadCsv(`holysinner-${r.key}-${new Date().toISOString().slice(0, 10)}`, buildReport(r.key, ctx))
+    const { columns, rows } = buildReport(r.key, ctx)
+    downloadCsv(`holysinner-${r.key}-${new Date().toISOString().slice(0, 10)}.csv`, [columns, ...rows])
     toast.success(`${r.title} downloaded`)
   }
 

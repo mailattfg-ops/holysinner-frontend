@@ -9,8 +9,10 @@ import { PageHeader } from '@/components/common'
 import { MonthlyChart, PnlStatement } from '@/components/finance/PnlStatement'
 import { GstTab } from '@/components/finance/GstTab'
 import { CashFlowTab, ExpensesTab, PayrollTab, PurchasesTab } from '@/components/finance/tabs'
-import { PERIOD_LABEL, downloadCsv, inRange, monthlyPnl, pctOf, periodRange, type PeriodKey } from '@/components/finance/money'
-import { profitAndLoss, useStore } from '@/lib/store'
+import { PERIOD_LABEL, inRange, monthlyPnl, pctOf, periodRange, type PeriodKey } from '@/components/finance/money'
+import { downloadCsv } from '@/lib/download'
+import { useStore } from '@/lib/store'
+import { profitAndLoss } from '@/lib/money'
 
 export default function FinancePage() {
   const sales = useStore((s) => s.sales)

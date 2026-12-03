@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { login } from '@/lib/api'
-import { cleanPhone, PHONE_RE } from '@/lib/format'
+import { cleanPhone, PHONE_RE, PIN_RE } from '@/lib/format'
 import { SETTINGS } from '@/lib/seed'
 
 // Phone + PIN sign-in. The server answers the same way for an unknown phone and a wrong PIN, and locks after 5 tries.
@@ -19,7 +19,7 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
     e.preventDefault()
     const mobile = cleanPhone(phone)
     if (!PHONE_RE.test(mobile)) return toast.error('Enter your 10-digit mobile number')
-    if (!/^\d{4,6}$/.test(pin)) return toast.error('PIN is 4–6 digits')
+    if (!PIN_RE.test(pin)) return toast.error('PIN is 4–6 digits')
     setBusy(true)
     try {
       await login(mobile, pin)

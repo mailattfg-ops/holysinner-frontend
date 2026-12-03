@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Gift, Search, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { errorMessage } from '@/lib/api'
+import { BDAY_RE } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import type { Customer } from '@/lib/types'
 
@@ -23,6 +24,16 @@ export function CustomerPicker({ customer, onChange }: { customer?: Customer; on
     const digits = s.replace(/\D/g, '')
     return customers.filter((c) => c.name.toLowerCase().includes(s) || (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits))).slice(0, 6)
   }, [customers, q])
+
+  // Nothing here: ask the server, in case another till added this customer since login.
+  const findCustomers = useStore((s) => s.findCustomers)
+  const query = q.trim()
+  const lookUp = query.length >= 3 && !matches.length
+  useEffect(() => {
+    if (!lookUp) return
+    const t = setTimeout(() => findCustomers(query).catch(() => {}), 300) // a failed lookup just leaves "No match"
+    return () => clearTimeout(t)
+  }, [lookUp, query, findCustomers])
 
   if (customer) {
     return (
@@ -85,18 +96,20 @@ function AddCustomerDialog({ onClose, seed, onAdded }: { onClose: () => void; se
   const [f, setF] = useState(() => ({ ...blank, ...(/^[\d ]+$/.test(seed) ? { phone: seed } : { name: seed }) }))
   const [tried, setTried] = useState(false)
   const phone = f.phone.replace(/\D/g, '')
+  const email = f.email.trim() // phone keyboards add a trailing space
   const errors = {
     name: !f.name.trim() ? 'Name is required' : '',
     phone: phone.length !== 10 ? 'Enter a 10-digit mobile number' : customers.some((c) => c.phone.replace(/\D/g, '').endsWith(phone)) ? 'Customer with this phone already exists' : '',
-    email: f.email && !/^\S+@\S+\.\S+$/.test(f.email) ? 'Invalid email' : '',
+    email: email && !/^\S+@\S+\.\S+$/.test(email) ? 'Invalid email' : '',
+    birthday: f.birthday && !BDAY_RE.test(f.birthday) ? 'Birthday should be MM-DD, e.g. 08-21' : '',
   }
   const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }))
 
   const save = async () => {
     setTried(true)
-    if (errors.name || errors.phone || errors.email) return
+    if (errors.name || errors.phone || errors.email || errors.birthday) return
     try {
-      const c = await addCustomer({ name: f.name.trim(), phone, city: f.city.trim() || 'Kochi', email: f.email || undefined, birthday: f.birthday || undefined })
+      const c = await addCustomer({ name: f.name.trim(), phone, city: f.city.trim() || 'Kochi', email: email || undefined, birthday: f.birthday || undefined })
       toast.success(`${c.name} added`, { description: 'Earns 1 point per ₹100 from this bill.' })
       onAdded(c)
       onClose()
@@ -123,7 +136,7 @@ function AddCustomerDialog({ onClose, seed, onAdded }: { onClose: () => void; se
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5"><Label htmlFor="nc-city">City</Label><Input id="nc-city" value={f.city} onChange={set('city')} /></div>
-            <div className="grid gap-1.5"><Label htmlFor="nc-bday">Birthday</Label><Input id="nc-bday" type="date" value={f.birthday} onChange={set('birthday')} /></div>
+            <div className="grid gap-1.5"><Label htmlFor="nc-bday">Birthday (MM-DD)</Label><Input id="nc-bday" placeholder="08-21" maxLength={5} inputMode="numeric" value={f.birthday} onChange={set('birthday')} />{err('birthday')}</div>
           </div>
           <div className="grid gap-1.5"><Label htmlFor="nc-email">Email</Label><Input id="nc-email" type="email" value={f.email} onChange={set('email')} placeholder="optional" />{err('email')}</div>
           <DialogFooter><Button type="submit">Add customer</Button></DialogFooter>

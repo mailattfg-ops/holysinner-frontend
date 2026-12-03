@@ -20,6 +20,7 @@ import { spring } from '@/components/common'
 import { Donut, moneyRow } from '@/components/dashboard/charts'
 import { useStore } from '@/lib/store'
 import { fDate, inr, inrShort } from '@/lib/format'
+import { DAY } from '@/lib/catalog'
 import type { Expense, PayMode } from '@/lib/types'
 import { inRange, monthWindow } from './money'
 
@@ -247,7 +248,7 @@ export function CashFlowTab({ range }: { range: Range }) {
   const sales = useStore((s) => s.sales)
   const { data, totals } = useMemo(() => {
     // one month → weekly buckets; longer → monthly
-    const monthly = range.to.getTime() - range.from.getTime() > 32 * 86400000
+    const monthly = range.to.getTime() - range.from.getTime() > 32 * DAY
     const key = (d: Date) => (monthly ? format(d, 'MMM') : `${format(d, 'MMM')} wk ${Math.ceil(d.getDate() / 7)}`)
     const rows = new Map<string, Record<string, number | string>>()
     const totals: Record<string, number> = {}

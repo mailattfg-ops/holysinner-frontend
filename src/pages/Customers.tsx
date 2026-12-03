@@ -177,7 +177,7 @@ export default function CustomersPage() {
       <Card className="mt-5 border-dashed bg-muted/30 py-3">
         <CardContent className="flex items-start gap-2.5 px-4 text-sm text-muted-foreground">
           <Info className="mt-0.5 size-4 shrink-0" />
-          Customer data is captured at billing (phone is the key). WhatsApp Business API campaigns are planned for phase 2.
+          Customer data is captured at billing (phone is the key). Offers go out through free WhatsApp click-to-chat links.
         </CardContent>
       </Card>
 

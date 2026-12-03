@@ -8,7 +8,8 @@ import { EmptyState, PageHeader, StatCard, spring, stagger } from '@/components/
 import { monthStart } from '@/components/trips/kit'
 import { PlanTripDialog } from '@/components/trips/PlanTripDialog'
 import { BalanceLine, StatusBadge, TripSheet } from '@/components/trips/TripSheet'
-import { tripCost, useStore } from '@/lib/store'
+import { useStore } from '@/lib/store'
+import { tripCost } from '@/lib/money'
 import { fDate, inr, inrShort } from '@/lib/format'
 
 const ORDER = { ongoing: 0, planned: 1, settled: 2 } as const

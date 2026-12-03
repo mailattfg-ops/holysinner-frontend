@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Avatar } from '@/components/AppShell'
 import { spring } from '@/components/common'
-import { tripCost, useStore } from '@/lib/store'
+import { useStore } from '@/lib/store'
+import { tripCost } from '@/lib/money'
 import { fDate, inr } from '@/lib/format'
 import type { Trip } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -56,8 +57,9 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
   // Runs a trip change and reports the server's reason if it is refused (e.g. the trip was settled elsewhere).
   const run = (change: Promise<void>, done: () => void) => change.then(done, (e) => toast.error('Trip not updated', { description: errorMessage(e) }))
 
-  const [savingExpense, guardExpense] = useSaving()
-  const addExpense = () => guardExpense(() => {
+  // One trip change at a time: expenses are removed by position, so a double tap on the bin would remove two lines.
+  const [busy, guard] = useSaving()
+  const addExpense = () => guard(() => {
     if (!trip) return
     const amt = Number(amount)
     if (!label.trim() || !(amt > 0)) return toast.error('Enter a label and amount')
@@ -66,16 +68,16 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
       setLabel(''); setAmount('')
     })
   })
-  const removeExpense = (i: number) => trip && run(removeTripExpense(trip.id, i), () => {})
-  const start = () => trip && run(startTrip(trip.id), () => toast.success(`${staff?.name.split(' ')[0]} is on the way to ${trip.city}`))
+  const removeExpense = (i: number) => guard(() => trip && run(removeTripExpense(trip.id, i), () => {}))
+  const start = () => guard(() => trip && run(startTrip(trip.id), () => toast.success(`${staff?.name.split(' ')[0]} is on the way to ${trip.city}`)))
 
-  const settle = () => {
+  const settle = () => guard(() => {
     if (!trip || !c) return
-    run(settleTrip(trip.id), () => {
+    return run(settleTrip(trip.id), () => {
       toast.success(`${trip.city} trip settled`, { description: c.balance >= 0 ? `Paid ${staff?.name} ${inr(c.balance)}` : `${staff?.name} returned ${inr(-c.balance)}` })
       setSettling(false)
     })
-  }
+  })
 
   return (
     <>
@@ -131,7 +133,7 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
                           <span className="flex-1 truncate">{e.label}</span>
                           <span className="tabular font-medium">{inr(e.amount)}</span>
                           {trip.status !== 'settled' && (
-                            <Button size="icon-xs" variant="ghost" aria-label="Remove expense" className="opacity-60 hover:opacity-100" onClick={() => removeExpense(i)}><Trash2 /></Button>
+                            <Button size="icon-xs" variant="ghost" aria-label="Remove expense" className="opacity-60 hover:opacity-100" onClick={() => removeExpense(i)} disabled={busy}><Trash2 /></Button>
                           )}
                         </div>
                       </motion.li>
@@ -160,14 +162,14 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
                       <Input placeholder="e.g. Auto to market" value={label} onChange={(e) => setLabel(e.target.value)} />
                       <Input type="number" min={0} placeholder="₹" className="tabular w-24" value={amount} onChange={(e) => setAmount(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && addExpense()} />
-                      <Button size="icon" aria-label="Add expense" onClick={addExpense} disabled={savingExpense}><Plus /></Button>
+                      <Button size="icon" aria-label="Add expense" onClick={addExpense} disabled={busy}><Plus /></Button>
                     </div>
                   </div>
                 )}
 
                 <div className="grid gap-2">
                   {trip.status === 'planned' && (
-                    <Button onClick={start}>
+                    <Button onClick={start} disabled={busy}>
                       <Plane />Mark ongoing
                     </Button>
                   )}
@@ -205,7 +207,7 @@ export function TripSheet({ tripId, onClose }: { tripId: string | null; onClose:
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSettling(false)}>Cancel</Button>
-            <Button onClick={settle}><CheckCircle2 />Confirm settlement</Button>
+            <Button onClick={settle} disabled={busy}><CheckCircle2 />Confirm settlement</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

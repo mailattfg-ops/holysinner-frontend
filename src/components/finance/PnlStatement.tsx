@@ -6,7 +6,7 @@ import { AnimatedNumber } from '@/components/common'
 import { moneyRow } from '@/components/dashboard/charts'
 import { inr, inrShort } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { profitAndLoss } from '@/lib/store'
+import type { profitAndLoss } from '@/lib/money'
 import { pctOf, type monthlyPnl } from './money'
 
 type Pnl = ReturnType<typeof profitAndLoss>

@@ -9,10 +9,11 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { errorMessage } from '@/lib/api'
-import { returnAmounts } from '@/lib/billing'
+import { cashRefundable, returnAmounts } from '@/lib/billing'
 import { fDateTime, inr } from '@/lib/format'
 import { productMap, refundedOn, useStore } from '@/lib/store'
 import type { ReturnEntry, Sale } from '@/lib/types'
+import { useSaving } from '@/lib/useSaving'
 import { cn } from '@/lib/utils'
 import { PrintRoot, usePrint } from './print'
 import { CreditNoteSlip } from './Receipt'
@@ -47,21 +48,20 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const picked = sale.items.filter((i) => qty[i.variantId] > 0)
   const refunded = useStore((s) => refundedOn(s.returns, sale.id))
   const amount = returnAmounts(picked.map((i) => ({ price: i.price, qty: qty[i.variantId] })), sale, refunded).reduce((t, a) => t + a, 0)
+  const allReturns = useStore((s) => s.returns)
+  const cashLeft = useMemo(() => cashRefundable(sale, allReturns.filter((r) => r.saleId === sale.id)), [sale, allReturns])
+  const overCash = mode === 'refund' && amount > cashLeft // the server refuses it too
 
-  const [saving, setSaving] = useState(false) // one return per tap, even while the server answers
-  const confirm = async () => {
-    if (saving) return
-    setSaving(true)
+  const [saving, guard] = useSaving() // one return per tap, even while the server answers
+  const confirm = () => guard(async () => {
     try {
       const entry = await processReturn({ saleId: sale.id, items: picked.map((i) => ({ variantId: i.variantId, qty: qty[i.variantId] })), mode, reason })
       setResult(entry)
-      toast.success(`${MODE_LABEL[mode]} processed · ${inr(entry.amount)}`, { description: `${sale.invoiceNo} · stock returned to store` })
+      toast.success(`${MODE_LABEL[mode]} processed · ${inr(entry.amount)}`, { description: `${sale.invoiceNo} · stock returned to ${sale.channel === 'store' ? 'the store' : 'online'}` })
     } catch (e) {
       toast.error('Return not saved', { description: errorMessage(e) })
-    } finally {
-      setSaving(false)
     }
-  }
+  })
 
   if (result) {
     const note = creditNotes.find((c) => c.no === result.creditNoteNo)
@@ -71,7 +71,7 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         <DialogTitle>{MODE_LABEL[result.mode]} done</DialogTitle>
         <DialogDescription>{sale.invoiceNo} · {result.items.reduce((t, i) => t + i.qty, 0)} pcs back in stock</DialogDescription>
         {result.mode === 'refund' && <p className="text-sm">Refund <b className="tabular">{inr(result.amount)}</b> to the customer by cash / UPI.</p>}
-        {result.mode === 'exchange' && <p className="text-sm">Exchange value <b className="tabular">{inr(result.amount)}</b> — bill the replacement and adjust the difference.</p>}
+        {result.mode === 'exchange' && <p className="text-sm">Exchange credit <b className="tabular">{inr(result.amount)}</b>. Bill the replacement: the credit is taken off it, and anything left stays on the note.</p>}
         {note && (
           <div className="chrome-border w-full rounded-xl border bg-muted/40 p-4">
             <div className="text-xs tracking-widest text-muted-foreground uppercase">Credit note</div>
@@ -82,7 +82,7 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         <div className="grid w-full gap-2">
           {note && <Button onClick={() => print('cn')}><Printer />Print credit note</Button>}
           {result.mode === 'exchange' && (
-            <Button onClick={() => navigate(sale.customerId ? `/pos?customer=${sale.customerId}` : '/pos')}><ShoppingBag />Bill the replacement in POS</Button>
+            <Button onClick={() => navigate(`/pos?${new URLSearchParams({ ...(sale.customerId && { customer: sale.customerId }), ...(note && { cn: note.no }) })}`)}><ShoppingBag />Bill the replacement in POS</Button>
           )}
           <Button variant="outline" onClick={onClose}>Done</Button>
         </div>
@@ -144,9 +144,14 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         </div>
         <div className="tabular text-2xl font-bold">{inr(amount)}</div>
       </div>
+      {overCash && (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+          This bill was paid with a credit note, so only {inr(cashLeft)} can be refunded in cash, UPI or card. Settle it as a credit note or an exchange.
+        </p>
+      )}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button disabled={!picked.length || saving} onClick={confirm}>Confirm {MODE_LABEL[mode].toLowerCase()}</Button>
+        <Button disabled={!picked.length || saving || overCash} onClick={confirm}>Confirm {MODE_LABEL[mode].toLowerCase()}</Button>
       </DialogFooter>
     </>
   )

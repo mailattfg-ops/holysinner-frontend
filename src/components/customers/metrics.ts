@@ -1,10 +1,9 @@
-import { saleNet } from '@/lib/store'
+import { DAY } from '@/lib/catalog'
+import { saleNet } from '@/lib/money'
 import type { Customer, Sale } from '@/lib/types'
 
 export interface CustStat { bills: number; spend: number; last?: string }
 export type Segment = 'VIP' | 'Regular' | 'New' | 'Dormant'
-
-const DAY = 86400000
 
 export function statsByCustomer(sales: Sale[]) {
   const m = new Map<string, CustStat>()

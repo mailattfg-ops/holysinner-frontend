@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Bell, Check, ChevronsUpDown, Lock, LogOut, Menu, Moon, PackageX, Search, Sun, TriangleAlert, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,13 +10,14 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
-  CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
+  Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from '@/components/ui/command'
 import { toast } from 'sonner'
 import { Logo, spring } from '@/components/common'
 import { errorMessage, logout, serverMode } from '@/lib/api'
 import { MOBILE_PRIORITY, NAV, type NavItem } from '@/lib/nav'
-import { lastSoldByProduct, useCurrentUser, useStore } from '@/lib/store'
+import { deadStock, isLow } from '@/lib/catalog'
+import { useCurrentUser, useStore } from '@/lib/store'
 import { initials } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { User } from '@/lib/types'
@@ -161,14 +162,10 @@ function Alerts() {
   const products = useStore((s) => s.products)
   const sales = useStore((s) => s.sales)
   const days = useStore((s) => s.settings.deadStockDays)
+  const canOpen = useCurrentUser().modules.includes('inventory')
   const navigate = useNavigate()
-  const { low, dead } = useMemo(() => {
-    const low = variants.filter((v) => v.stockOffline + v.stockOnline <= v.reorderLevel)
-    const last = lastSoldByProduct(sales)
-    const cutoff = Date.now() - days * 86400000
-    const dead = products.filter((p) => new Date(p.createdAt).getTime() < cutoff && new Date(last.get(p.id) ?? 0).getTime() < cutoff)
-    return { low, dead }
-  }, [variants, products, sales, days])
+  // The same rules as the Inventory page and the dashboard tiles, so all three show the same numbers.
+  const { low, dead } = useMemo(() => ({ low: variants.filter(isLow), dead: deadStock(products, variants, sales, days) }), [variants, products, sales, days])
   const count = (low.length ? 1 : 0) + (dead.length ? 1 : 0)
   return (
     <Popover>
@@ -180,11 +177,11 @@ function Alerts() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-2">
         <div className="px-2 py-1.5 text-sm font-semibold">Alerts</div>
-        <button onClick={() => navigate('/inventory?filter=low')} className="flex w-full items-start gap-3 rounded-md p-2 text-left hover:bg-muted">
+        <button onClick={() => navigate('/inventory?filter=low')} disabled={!canOpen} className="flex w-full items-start gap-3 rounded-md p-2 text-left enabled:hover:bg-muted">
           <TriangleAlert className="mt-0.5 size-4 text-amber-500" />
           <span className="text-sm"><b>{low.length} variants</b> at or below reorder level<span className="block text-xs text-muted-foreground">Raise a purchase or move stock between channels</span></span>
         </button>
-        <button onClick={() => navigate('/inventory?filter=dead')} className="flex w-full items-start gap-3 rounded-md p-2 text-left hover:bg-muted">
+        <button onClick={() => navigate('/inventory?filter=dead')} disabled={!canOpen} className="flex w-full items-start gap-3 rounded-md p-2 text-left enabled:hover:bg-muted">
           <PackageX className="mt-0.5 size-4 text-primary" />
           <span className="text-sm"><b>{dead.length} products</b> are dead stock<span className="block text-xs text-muted-foreground">No sale in {days}+ days. Run a clearance offer?</span></span>
         </button>
@@ -199,21 +196,29 @@ function CommandMenu({ open, setOpen }: { open: boolean; setOpen: (o: boolean) =
   const customers = useStore((s) => s.customers)
   const navigate = useNavigate()
   const go = (p: string) => { setOpen(false); navigate(p) }
+  // This shadcn CommandDialog doesn't wrap its children in <Command>, and cmdk crashes without it.
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder="Search modules, products, customers…" />
-      <CommandList>
-        <CommandEmpty>No results.</CommandEmpty>
-        <CommandGroup heading="Modules">
-          {items.map((i) => <CommandItem key={i.key} onSelect={() => go(i.path)}><i.icon className="size-4" />{i.label}</CommandItem>)}
-        </CommandGroup>
-        <CommandGroup heading="Products">
-          {products.slice(0, 60).map((p) => <CommandItem key={p.id} value={`${p.name} ${p.brand}`} onSelect={() => go(`/inventory?q=${encodeURIComponent(p.name)}`)}>{p.name}<span className="ml-auto text-xs text-muted-foreground">{p.brand}</span></CommandItem>)}
-        </CommandGroup>
-        <CommandGroup heading="Customers">
-          {customers.slice(0, 40).map((c) => <CommandItem key={c.id} value={`${c.name} ${c.phone}`} onSelect={() => go(`/customers?id=${c.id}`)}>{c.name}<span className="ml-auto text-xs text-muted-foreground">{c.phone}</span></CommandItem>)}
-        </CommandGroup>
-      </CommandList>
+      <Command>
+        <CommandInput placeholder="Search modules, products, customers…" />
+        <CommandList>
+          <CommandEmpty>No results.</CommandEmpty>
+          <CommandGroup heading="Modules">
+            {items.map((i) => <CommandItem key={i.key} onSelect={() => go(i.path)}><i.icon className="size-4" />{i.label}</CommandItem>)}
+          </CommandGroup>
+          {/* Products open in Inventory and customers in Customers: offer them only to users who can open those pages. */}
+          {items.some((i) => i.key === 'inventory') && (
+            <CommandGroup heading="Products">
+              {products.slice(0, 60).map((p) => <CommandItem key={p.id} value={`${p.name} ${p.brand}`} onSelect={() => go(`/inventory?q=${encodeURIComponent(p.name)}`)}>{p.name}<span className="ml-auto text-xs text-muted-foreground">{p.brand}</span></CommandItem>)}
+            </CommandGroup>
+          )}
+          {items.some((i) => i.key === 'customers') && (
+            <CommandGroup heading="Customers">
+              {customers.slice(0, 40).map((c) => <CommandItem key={c.id} value={`${c.name} ${c.phone}`} onSelect={() => go(`/customers?id=${c.id}`)}>{c.name}<span className="ml-auto text-xs text-muted-foreground">{c.phone}</span></CommandItem>)}
+            </CommandGroup>
+          )}
+        </CommandList>
+      </Command>
     </CommandDialog>
   )
 }
@@ -243,7 +248,7 @@ function MobileNav({ onMore }: { onMore: () => void }) {
   )
 }
 
-export function NoAccess() {
+function NoAccess() {
   return (
     <div className="grid min-h-[60vh] place-items-center text-center">
       <div>
@@ -261,7 +266,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [more, setMore] = useState(false)
   const loc = useLocation()
   const user = useCurrentUser()
-  const current = NAV.find((n) => (n.path === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.path)))
+  // An unknown path shows the dashboard (App's catch-all route), so it gets the dashboard's access check too.
+  const current = NAV.find((n) => (n.path === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.path))) ?? NAV[0]
+  const home = NAV.find((n) => user.modules.includes(n.key))
 
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark') }, [theme])
   useEffect(() => {
@@ -276,10 +283,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar md:flex">
         <div className="flex h-16 items-center px-5"><Logo /></div>
         <div className="flex-1 overflow-y-auto px-3 py-2"><SideNav /></div>
-        <div className="m-3 rounded-xl border bg-card p-3 text-xs">
-          <div className="flex items-center gap-2"><span className="size-2 animate-pulse rounded-full bg-emerald-500" /><span className="font-medium">Shopify synced</span></div>
-          <p className="mt-1 text-muted-foreground">Master inventory live across store &amp; online.</p>
-        </div>
+        {!serverMode && ( // the demo's simulated Shopify store; the real shop's isn't connected
+          <div className="m-3 rounded-xl border bg-card p-3 text-xs">
+            <div className="flex items-center gap-2"><span className="size-2 animate-pulse rounded-full bg-emerald-500" /><span className="font-medium">Shopify synced (demo)</span></div>
+            <p className="mt-1 text-muted-foreground">Master inventory live across store &amp; online.</p>
+          </div>
+        )}
       </aside>
 
       <div className="md:pl-64">
@@ -299,7 +308,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
         <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-5 sm:px-6 md:pb-10">
           <motion.div key={loc.pathname + user.id} initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}>
-            {current && !user.modules.includes(current.key) ? <NoAccess /> : children}
+            {!user.modules.includes(current.key)
+              // Someone without the dashboard (e.g. online-only staff) lands on their first module after login.
+              ? (loc.pathname === '/' && home ? <Navigate to={home.path} replace /> : <NoAccess />)
+              : children}
           </motion.div>
         </main>
       </div>

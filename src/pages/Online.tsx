@@ -3,16 +3,18 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { ArrowRightLeft, CheckCircle2, Globe, IndianRupee, PackageX, Receipt, RefreshCw, ShoppingBag, ShoppingCart } from 'lucide-react'
 import { toast } from 'sonner'
-import { errorMessage } from '@/lib/api'
+import { errorMessage, serverMode } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Switch } from '@/components/ui/switch'
 import { EmptyState, PageHeader, ProductThumb, StatCard, spring } from '@/components/common'
-import { CATEGORIES } from '@/components/inventory/lib'
+import { CATEGORIES } from '@/lib/catalog'
 import { fAgo, fDateTime, inr, inrShort, num } from '@/lib/format'
-import { productMap, saleNet, useStore } from '@/lib/store'
+import { productMap, useStore } from '@/lib/store'
+import { saleNet } from '@/lib/money'
+import { useSaving } from '@/lib/useSaving'
 import { cn } from '@/lib/utils'
 
 const chartConfig = {
@@ -21,13 +23,11 @@ const chartConfig = {
 } satisfies ChartConfig
 
 export default function OnlinePage() {
-  const shopify = useStore((s) => s.shopify)
   const sales = useStore((s) => s.sales)
   const variants = useStore((s) => s.variants)
   const products = useStore((s) => s.products)
   const customers = useStore((s) => s.customers)
   const audit = useStore((s) => s.audit)
-  const [syncing, setSyncing] = useState(false)
   const [limit, setLimit] = useState(10)
   const [pushLimit, setPushLimit] = useState(8)
 
@@ -55,76 +55,30 @@ export default function OnlinePage() {
   const pushable = useMemo(() => variants.filter((v) => v.stockOnline === 0 && v.stockOffline > 0).sort((a, b) => b.stockOffline - a.stockOffline), [variants])
   const log = useMemo(() => audit.filter((a) => /shopify|transfer/i.test(a.action)).slice(0, 8), [audit])
 
-  const sync = () => {
-    setSyncing(true)
-    setTimeout(() => {
-      const n = useStore.getState().shopifySync()
-      setSyncing(false)
-      toast.success(`Pulled ${n} new order${n === 1 ? '' : 's'} · inventory pushed`, { description: `${num(variants.length)} SKUs synced to ${shopify.storeUrl}` })
-    }, 1200)
-  }
-
-  const setAuto = (autoSync: boolean) => {
-    useStore.setState((s) => ({ shopify: { ...s.shopify, autoSync } }))
-    toast(autoSync ? 'Auto-sync on — every 15 minutes' : 'Auto-sync paused')
-  }
-
-  const push = (id: string, qty: number) =>
+  const [pushing, guard] = useSaving() // a second tap would push the stock twice
+  const push = (id: string, qty: number) => guard(() =>
     useStore.getState().transferStock(id, qty, 'store').then(
       () => toast.success(`Pushed ${qty} to online`, { description: id }),
       (e) => toast.error('Stock not moved', { description: errorMessage(e) }),
-    )
+    ))
 
   return (
     <div>
-      <PageHeader title="Online store" description="Shopify orders and stock, synced with the master inventory." />
-
-      {/* connection */}
-      <Card className="chrome-border mb-6 overflow-hidden py-0">
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
-          <div className="flex flex-1 items-center gap-4">
-            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#95bf47] text-white shadow-md">
-              <ShoppingBag className="size-7" strokeWidth={2.2} />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">Shopify</span>
-                <Badge variant="secondary" className="gap-1.5">
-                  <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60" /><span className="relative size-2 rounded-full bg-emerald-500" /></span>
-                  {shopify.connected ? 'Connected' : 'Disconnected'}
-                </Badge>
-              </div>
-              <a href={`https://${shopify.storeUrl}`} target="_blank" rel="noreferrer" className="block truncate text-sm text-muted-foreground hover:text-foreground">{shopify.storeUrl}</a>
-              <div className="text-xs text-muted-foreground">Last sync {fAgo(shopify.lastSync)}</div>
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-4 sm:justify-end">
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={shopify.autoSync} onCheckedChange={setAuto} />
-              Auto-sync
-            </label>
-            <Button size="lg" className="h-11 px-5" onClick={sync} disabled={syncing}>
-              <motion.span animate={syncing ? { rotate: 360 } : { rotate: 0 }} transition={syncing ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : { duration: 0 }} className="inline-flex">
-                <RefreshCw />
-              </motion.span>
-              {syncing ? 'Syncing…' : 'Sync now'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <PageHeader title="Online store" description="Online orders and the online stock pool, kept apart from the store's." />
+      {!serverMode && <ShopifyDemoPanel />}
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatCard index={0} accent label="Online revenue" value={stats.revenue} format={inrShort} icon={IndianRupee} hint="this month" />
         <StatCard index={1} label="Orders" value={stats.count} icon={ShoppingCart} hint="this month" />
         <StatCard index={2} label="Avg order" value={stats.aov} format={(n) => inr(n)} icon={Receipt} hint="per order" />
-        <StatCard index={3} label="Listed online" value={stats.listed} icon={Globe} hint="units in Shopify pool" />
+        <StatCard index={3} label="Listed online" value={stats.listed} icon={Globe} hint="units in the online pool" />
         <StatCard index={4} label="Out of stock" value={stats.oos} icon={PackageX} hint="variants online" />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         {/* orders */}
         <Card className="py-4">
-          <CardHeader className="px-4"><CardTitle>Online orders</CardTitle><CardDescription>{num(orders.length)} orders from Shopify, newest first</CardDescription></CardHeader>
+          <CardHeader className="px-4"><CardTitle>Online orders</CardTitle><CardDescription>{num(orders.length)} online orders, newest first</CardDescription></CardHeader>
           <CardContent className="px-4">
             {!orders.length ? <EmptyState icon={ShoppingCart} title="No online orders yet" hint="Hit Sync now to pull orders." /> : (
               <div className="grid divide-y">
@@ -157,9 +111,9 @@ export default function OnlinePage() {
 
         {/* sync log */}
         <Card className="py-4">
-          <CardHeader className="px-4"><CardTitle>Sync log</CardTitle><CardDescription>Recent Shopify syncs and channel transfers</CardDescription></CardHeader>
+          <CardHeader className="px-4"><CardTitle>Channel log</CardTitle><CardDescription>Recent moves between store and online stock</CardDescription></CardHeader>
           <CardContent className="px-4">
-            {!log.length ? <EmptyState icon={RefreshCw} title="Nothing synced yet" /> : (
+            {!log.length ? <EmptyState icon={RefreshCw} title="No transfers yet" /> : (
               <ol className="relative grid gap-4 border-l pl-5">
                 <AnimatePresence initial={false}>
                   {log.map((a, i) => (
@@ -180,7 +134,7 @@ export default function OnlinePage() {
       {/* channel split */}
       <h2 className="mt-8 mb-1 text-lg font-semibold tracking-tight">Channel split</h2>
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-        Store and Shopify keep <b className="text-foreground">separate stock pools</b>, so a walk-in customer can never buy the last piece that was just sold online.
+        Store and online keep <b className="text-foreground">separate stock pools</b>, so a walk-in customer can never buy the last piece that was just sold online.
         Move units between pools when one side runs dry.
       </p>
       <div className="grid gap-4 xl:grid-cols-2">
@@ -204,7 +158,7 @@ export default function OnlinePage() {
         <Card className="py-4">
           <CardHeader className="px-4">
             <CardTitle className="text-sm">Sold out online, available in store</CardTitle>
-            <CardDescription>{pushable.length} variants you could be selling on Shopify</CardDescription>
+            <CardDescription>{pushable.length} variants you could be selling online</CardDescription>
           </CardHeader>
           <CardContent className="px-4">
             {!pushable.length ? <EmptyState icon={CheckCircle2} title="Online pool is healthy" /> : (
@@ -220,7 +174,7 @@ export default function OnlinePage() {
                           <div className="truncate text-sm font-medium">{p?.name}</div>
                           <div className="truncate text-xs text-muted-foreground">{v.size} · {v.color} · store {v.stockOffline}</div>
                         </div>
-                        <Button size="sm" variant="outline" onClick={() => push(v.id, qty)}><ArrowRightLeft />Push {qty} to online</Button>
+                        <Button size="sm" variant="outline" disabled={pushing} onClick={() => push(v.id, qty)}><ArrowRightLeft />Push {qty} to online</Button>
                       </motion.div>
                     )
                   })}
@@ -232,5 +186,59 @@ export default function OnlinePage() {
         </Card>
       </div>
     </div>
+  )
+}
+
+// ponytail: demo only. It simulates a connected Shopify store; the real shop's won't be connected (step 16 dropped).
+function ShopifyDemoPanel() {
+  const shopify = useStore((s) => s.shopify)
+  const [syncing, setSyncing] = useState(false)
+  const sync = () => {
+    setSyncing(true)
+    setTimeout(() => {
+      const n = useStore.getState().shopifySync()
+      setSyncing(false)
+      toast.success(`Pulled ${n} new order${n === 1 ? '' : 's'} · inventory pushed`, { description: `${num(useStore.getState().variants.length)} SKUs synced to ${shopify.storeUrl}` })
+    }, 1200)
+  }
+
+  const setAuto = (autoSync: boolean) => {
+    useStore.getState().setAutoSync(autoSync)
+    toast(autoSync ? 'Auto-sync on — every 15 minutes' : 'Auto-sync paused')
+  }
+
+  return (
+    <Card className="chrome-border mb-6 overflow-hidden py-0">
+      <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
+        <div className="flex flex-1 items-center gap-4">
+          <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#95bf47] text-white shadow-md">
+            <ShoppingBag className="size-7" strokeWidth={2.2} />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">Shopify</span>
+              <Badge variant="secondary" className="gap-1.5">
+                <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60" /><span className="relative size-2 rounded-full bg-emerald-500" /></span>
+                {shopify.connected ? 'Connected' : 'Disconnected'}
+              </Badge>
+            </div>
+            <a href={`https://${shopify.storeUrl}`} target="_blank" rel="noreferrer" className="block truncate text-sm text-muted-foreground hover:text-foreground">{shopify.storeUrl}</a>
+            <div className="text-xs text-muted-foreground">Last sync {fAgo(shopify.lastSync)}</div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-4 sm:justify-end">
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={shopify.autoSync} onCheckedChange={setAuto} />
+            Auto-sync
+          </label>
+          <Button size="lg" className="h-11 px-5" onClick={sync} disabled={syncing}>
+            <motion.span animate={syncing ? { rotate: 360 } : { rotate: 0 }} transition={syncing ? { repeat: Infinity, duration: 0.8, ease: 'linear' } : { duration: 0 }} className="inline-flex">
+              <RefreshCw />
+            </motion.span>
+            {syncing ? 'Syncing…' : 'Sync now'}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }

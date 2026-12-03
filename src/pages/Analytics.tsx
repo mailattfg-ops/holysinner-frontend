@@ -5,9 +5,9 @@ import { PageHeader, StatCard } from '@/components/common'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { useStore } from '@/lib/store'
-import { inr, inrShort } from '@/lib/format'
+import { inr, inrShort, pctDelta } from '@/lib/format'
 import {
-  delta, getRange, inWindow, kpis, lines, type ChannelFilter, type RangeMode,
+  getRange, inWindow, kpis, lines, type ChannelFilter, type RangeMode,
 } from '@/components/analytics/lib'
 import {
   BrandPerformance, CategoryInsights, FastMovers, Heatmap, SizeCurve, SlowMovers, TrendChart,
@@ -37,12 +37,12 @@ export default function AnalyticsPage() {
   const pk = useMemo(() => kpis(prev), [prev])
 
   const stats = [
-    { label: 'Revenue', value: k.revenue, d: delta(k.revenue, pk.revenue), format: inrShort, icon: IndianRupee, accent: true },
-    { label: 'Gross profit', value: k.profit, d: delta(k.profit, pk.profit), format: inrShort, icon: TrendingUp },
-    { label: 'Bills', value: k.bills, d: delta(k.bills, pk.bills), icon: ReceiptText },
-    { label: 'Units sold', value: k.units, d: delta(k.units, pk.units), icon: Package },
-    { label: 'Avg bill value', value: k.avgBill, d: delta(k.avgBill, pk.avgBill), format: (n: number) => inr(n), icon: ShoppingBasket },
-    { label: 'Items per bill', value: k.ipb, d: delta(k.ipb, pk.ipb), format: (n: number) => n.toFixed(2), icon: BarChart3 },
+    { label: 'Revenue', value: k.revenue, d: pctDelta(k.revenue, pk.revenue), format: inrShort, icon: IndianRupee, accent: true },
+    { label: 'Gross profit', value: k.profit, d: pctDelta(k.profit, pk.profit), format: inrShort, icon: TrendingUp },
+    { label: 'Bills', value: k.bills, d: pctDelta(k.bills, pk.bills), icon: ReceiptText },
+    { label: 'Units sold', value: k.units, d: pctDelta(k.units, pk.units), icon: Package },
+    { label: 'Avg bill value', value: k.avgBill, d: pctDelta(k.avgBill, pk.avgBill), format: (n: number) => inr(n), icon: ShoppingBasket },
+    { label: 'Items per bill', value: k.ipb, d: pctDelta(k.ipb, pk.ipb), format: (n: number) => n.toFixed(2), icon: BarChart3 },
   ]
 
   return (

@@ -4,7 +4,7 @@ import type { SeedData } from './seed'
 import type { User } from './types'
 
 // GET /bootstrap: the store's slices the user's modules may read (others come back empty), plus who is logged in.
-// Shopify stays client-side until the real integration (step 16).
+// No Shopify slice: the simulated Shopify panel is demo-only (step 16 dropped).
 export type Bootstrap = Omit<SeedData, 'shopify'> & { me: User; supplierDues: number }
 
 export const serverMode = import.meta.env.VITE_DEMO !== 'true'

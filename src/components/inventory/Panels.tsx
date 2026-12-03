@@ -12,22 +12,24 @@ import { Avatar } from '@/components/AppShell'
 import { fDate, fDateTime, inr, inrShort } from '@/lib/format'
 import { productMap, useStore, variantMap } from '@/lib/store'
 import type { Product, Variant } from '@/lib/types'
+import { useSaving } from '@/lib/useSaving'
 import { cn } from '@/lib/utils'
-import { type DeadAction, type DeadRow, totalQty } from './lib'
+import { type DeadAction, type DeadRow, totalQty } from '@/lib/catalog'
 
 // ---------- Low stock
 export function LowStock({ variants, products }: { variants: Variant[]; products: Product[] }) {
   const navigate = useNavigate()
   const pm = useMemo(() => productMap(products), [products])
   const low = useMemo(() => variants.filter((v) => totalQty(v) <= v.reorderLevel).sort((a, b) => totalQty(a) - totalQty(b)), [variants])
+  const [moving, guard] = useSaving() // a second tap would move the stock twice
 
   if (!low.length) return <EmptyState icon={CheckCircle2} title="All stocked up" hint="No variant is at or below its reorder level." />
 
-  const move = (v: Variant, from: 'store' | 'online', n: number) =>
+  const move = (v: Variant, from: 'store' | 'online', n: number) => guard(() =>
     useStore.getState().transferStock(v.id, n, from).then(
       () => toast.success(`Moved ${n} pcs ${from === 'store' ? 'Store → Online' : 'Online → Store'}`, { description: v.id }),
       (e) => toast.error('Stock not moved', { description: errorMessage(e) }),
-    )
+    ))
 
   return (
     <div className="grid gap-3">
@@ -64,7 +66,7 @@ export function LowStock({ variants, products }: { variants: Variant[]; products
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {canMove && (
-                        <Button size="xs" variant="outline" onClick={() => move(v, from, n)}>
+                        <Button size="xs" variant="outline" disabled={moving} onClick={() => move(v, from, n)}>
                           <ArrowLeftRight />Move {n} from {from}
                         </Button>
                       )}
@@ -100,7 +102,6 @@ export function DeadStock({ rows, days }: { rows: DeadRow[]; days: number }) {
   const clearance = async () => {
     try {
       await useStore.getState().upsertOffer({ code: 'CLEAR30', type: 'percent', value: 30, minBill: 0, active: true, description: 'Clearance on dead stock' })
-      useStore.getState().log('Offer created', 'CLEAR30 · 30% clearance on dead stock')
       toast.success('Clearance offer CLEAR30 is live', { description: '30% off, no minimum bill — apply it at POS.' })
     } catch (e) {
       toast.error('Offer not saved', { description: errorMessage(e) })
@@ -188,7 +189,7 @@ export function Transfers({ onNew }: { onNew: () => void }) {
   return (
     <div className="grid gap-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Every move between the shop floor and the Shopify pool.</p>
+        <p className="text-sm text-muted-foreground">Every move between the shop floor and the online pool.</p>
         <Button size="sm" onClick={onNew}><ArrowLeftRight />New transfer</Button>
       </div>
       {!transfers.length ? <EmptyState icon={ArrowLeftRight} title="No transfers yet" hint="Move stock between store and online to see it here." /> : (

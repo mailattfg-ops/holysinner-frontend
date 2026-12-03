@@ -12,6 +12,7 @@ import { ProductThumb, spring } from '@/components/common'
 import { productMap, useStore } from '@/lib/store'
 import { inr, num } from '@/lib/format'
 import type { Channel } from '@/lib/types'
+import { useSaving } from '@/lib/useSaving'
 import { INDIAN_STATES, fromInput, selectCls, todayInput } from '@/components/trips/kit'
 import { cn } from '@/lib/utils'
 
@@ -76,15 +77,13 @@ export function PurchaseDialog({ open, onOpenChange, defaultTripId }: { open: bo
     }
   }
 
-  const [saving, setSaving] = useState(false) // one bill per tap, even while the server answers
-  const save = async () => {
-    if (saving) return
+  const [saving, guard] = useSaving() // one bill per tap, even while the server answers
+  const save = () => guard(async () => {
     const items = lines.filter((l) => l.qty > 0).map(({ variantId, qty, cost }) => ({ variantId, qty, cost }))
     if (!supplierId) return toast.error('Pick a supplier')
     if (!billNo.trim()) return toast.error('Enter the supplier bill number')
     if (!items.length) return toast.error('Add at least one item')
     const paidNow = Math.min(Math.max(0, Number(paid) || 0), total)
-    setSaving(true)
     try {
       const p = await addPurchase({ billNo: billNo.trim(), date: fromInput(date), supplierId, items, paid: paidNow, tripId: tripId || undefined, channel })
       toast.success(`Stock updated: +${num(units)} units`, {
@@ -94,10 +93,8 @@ export function PurchaseDialog({ open, onOpenChange, defaultTripId }: { open: bo
       reset(); onOpenChange(false)
     } catch (e) {
       toast.error('Purchase not saved', { description: errorMessage(e) })
-    } finally {
-      setSaving(false)
     }
-  }
+  })
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); onOpenChange(o) }}>

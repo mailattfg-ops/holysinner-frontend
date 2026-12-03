@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useStore } from '@/lib/store'
 import { inr } from '@/lib/format'
+import { tripCost } from '@/lib/money'
+import type { Trip } from '@/lib/types'
 import { INDIAN_STATES, fromInput, selectCls, todayInput } from './kit'
 
 const plusDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10) }
@@ -16,7 +18,8 @@ export function PlanTripDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const allUsers = useStore((s) => s.users)
   const addTrip = useStore((s) => s.addTrip)
   const [saving, guard] = useSaving()
-  const staff = useMemo(() => allUsers.filter((u) => u.salary > 0 && u.active !== false), [allUsers])
+  // Not by salary: the server hides other people's salaries from users without Finance (e.g. the buyer).
+  const staff = useMemo(() => allUsers.filter((u) => u.role !== 'Investor' && u.active !== false), [allUsers])
   const blank = () => ({
     staffId: staff.find((u) => u.role === 'Purchase')?.id ?? staff[0]?.id ?? '', city: '', state: 'Gujarat',
     startDate: plusDays(todayInput(), 7), endDate: plusDays(todayInput(), 11), purpose: '', allowancePerDay: '1200', tripPayment: '3000', advance: '15000',
@@ -24,18 +27,18 @@ export function PlanTripDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const [f, setF] = useState(blank)
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
 
-  const days = Math.max(1, Math.round((new Date(f.endDate).getTime() - new Date(f.startDate).getTime()) / 86400000))
-  const est = days * (Number(f.allowancePerDay) || 0) + (Number(f.tripPayment) || 0)
+  const trip: Omit<Trip, 'id'> = {
+    staffId: f.staffId, city: f.city.trim(), state: f.state, startDate: fromInput(f.startDate), endDate: fromInput(f.endDate),
+    purpose: f.purpose.trim() || 'Stock sourcing', allowancePerDay: Number(f.allowancePerDay) || 0, tripPayment: Number(f.tripPayment) || 0,
+    advance: Number(f.advance) || 0, expenses: [], status: 'planned',
+  }
+  const { days, total: est } = tripCost({ ...trip, id: '' }) // the same sum the trip is settled with
 
   const save = async () => {
     if (!f.staffId || !f.city.trim()) return toast.error('Pick a staff member and destination city')
     if (f.endDate < f.startDate) return toast.error('End date must be after the start date')
     try {
-      const t = await addTrip({
-        staffId: f.staffId, city: f.city.trim(), state: f.state, startDate: fromInput(f.startDate), endDate: fromInput(f.endDate),
-        purpose: f.purpose.trim() || 'Stock sourcing', allowancePerDay: Number(f.allowancePerDay) || 0, tripPayment: Number(f.tripPayment) || 0,
-        advance: Number(f.advance) || 0, expenses: [], status: 'planned',
-      })
+      const t = await addTrip(trip)
       toast.success(`Trip to ${t.city} planned`, { description: `${days} days · advance ${inr(t.advance)}` })
       setF(blank()); onOpenChange(false)
     } catch (e) {

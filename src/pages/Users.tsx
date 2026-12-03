@@ -17,8 +17,9 @@ import { AccessCards, AccessMatrix, PRESETS, PresetSelect } from '@/components/u
 import { AccountActions } from '@/components/users/AccountActions'
 import { NAV } from '@/lib/nav'
 import { useStore } from '@/lib/store'
-import { fAgo, inr } from '@/lib/format'
+import { fAgo, inr, PHONE_RE, PIN_RE } from '@/lib/format'
 import type { Role, User } from '@/lib/types'
+import { useSaving } from '@/lib/useSaving'
 
 const ROLES: Role[] = ['Manager', 'Cashier', 'Purchase', 'Investor', 'Owner']
 const roleTone: Record<Role, string> = {
@@ -32,11 +33,13 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   const blank = { name: '', phone: '', pin: '', role: 'Cashier' as Role, salary: '', preset: 'Cashier' }
   const [f, setF] = useState(blank)
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
-  const valid = f.name.trim().length > 1 && /^\d{10}$/.test(f.phone) && (!serverMode || /^\d{4,6}$/.test(f.pin))
+  const [saving, guard] = useSaving()
 
   // Profit shares are set in Investors → Edit, which keeps the split at exactly 100%.
-  const submit = async () => {
-    if (!valid) return
+  const submit = () => guard(async () => {
+    if (f.name.trim().length < 2) return toast.error('Enter the name')
+    if (!PHONE_RE.test(f.phone)) return toast.error('Enter a valid 10-digit mobile number')
+    if (serverMode && !PIN_RE.test(f.pin)) return toast.error('PIN must be 4–6 digits')
     try {
       await addUser({
         name: f.name.trim(), phone: f.phone, role: f.role,
@@ -49,7 +52,7 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
     } catch (e) {
       toast.error('User not added', { description: errorMessage(e) })
     }
-  }
+  })
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -83,7 +86,7 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={submit} disabled={!valid}>Add user</Button>
+          <Button onClick={submit} disabled={saving}>Add user</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -164,7 +167,7 @@ export default function UsersPage() {
           {!serverMode && (
             <p className="mt-4 flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
               <Info className="mt-0.5 size-3.5 shrink-0" />
-              Demo uses a user switcher; the full build adds secure login (OTP/password) and per-branch roles.
+              The demo uses a user switcher instead of logins. The real app signs staff in with their phone number and PIN.
             </p>
           )}
         </CardContent>

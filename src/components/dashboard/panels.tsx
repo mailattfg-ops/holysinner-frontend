@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { subDays } from 'date-fns'
@@ -7,7 +7,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { ProductThumb, spring, stagger } from '@/components/common'
 import { Avatar } from '@/components/AppShell'
-import { lastSoldByProduct, productMap, saleNet, useStore } from '@/lib/store'
+import { deadStock, isLow } from '@/lib/catalog'
+import { productMap, useCurrentUser, useStore } from '@/lib/store'
+import { saleNet } from '@/lib/money'
 import { fAgo, inr, inrShort, num } from '@/lib/format'
 
 export function TopProducts() {
@@ -64,6 +66,12 @@ export function TopProducts() {
   )
 }
 
+// A tile links to its module only for users who can open it; for others it is the same tile, without the link.
+function AlertTile({ to, children }: { to?: string; children: ReactNode }) {
+  const cls = 'group flex h-full flex-col rounded-xl border bg-muted/40 p-3 transition-colors'
+  return to ? <Link to={to} className={`${cls} hover:border-primary/40 hover:bg-muted`}>{children}</Link> : <div className={cls}>{children}</div>
+}
+
 export function AlertsCard() {
   const variants = useStore((s) => s.variants)
   const products = useStore((s) => s.products)
@@ -72,32 +80,21 @@ export function AlertsCard() {
   const trips = useStore((s) => s.trips)
   const deadDays = useStore((s) => s.settings.deadStockDays)
   const serverDues = useStore((s) => s.supplierDues) // server mode: the total, without the bills
+  const modules = useCurrentUser().modules
   const a = useMemo(() => {
-    const low = variants.filter((v) => v.stockOffline + v.stockOnline <= v.reorderLevel).length
-    const last = lastSoldByProduct(sales)
-    const cutoff = subDays(new Date(), deadDays).toISOString()
-    const pm = productMap(products)
-    let deadCount = 0, deadValue = 0
+    const dead = deadStock(products, variants, sales, deadDays) // the Inventory page's rule
     const costKnown = products.every((p) => p.cost !== undefined) // the server hides unit cost from counter staff
-    const deadProducts = new Set<string>()
-    for (const v of variants) {
-      const p = pm.get(v.productId)
-      const stock = v.stockOffline + v.stockOnline
-      if (!p || !stock || (last.get(p.id) ?? p.createdAt) >= cutoff) continue
-      deadProducts.add(p.id); deadValue += stock * p.cost
-    }
-    deadCount = deadProducts.size
     const dues = serverDues ?? purchases.reduce((t, p) => t + Math.max(0, p.total - p.paid), 0)
     const ongoing = trips.filter((t) => t.status === 'ongoing')
-    return { low, deadCount, deadValue, costKnown, dues, ongoing }
+    return { low: variants.filter(isLow).length, deadCount: dead.length, deadValue: dead.reduce((t, r) => t + r.value, 0), costKnown, dues, ongoing }
   }, [variants, products, sales, purchases, trips, deadDays, serverDues])
 
   const items = [
-    { to: '/inventory', icon: AlertTriangle, label: 'Low stock', value: `${a.low} SKUs`, hint: 'At or below reorder level', hot: a.low > 0 },
-    { to: '/inventory', icon: PackageX, label: 'Dead stock', value: a.costKnown ? inrShort(a.deadValue) : `${a.deadCount} products`, hint: `${a.deadCount} products unsold ${deadDays}+ days`, hot: a.deadCount > 0 },
-    { to: '/purchases', icon: Truck, label: 'Supplier dues', value: inrShort(a.dues), hint: 'Outstanding payable', hot: a.dues > 0 },
-    { to: '/trips', icon: Plane, label: 'Buying trips', value: `${a.ongoing.length} ongoing`, hint: a.ongoing.map((t) => t.city).join(', ') || 'None on the road', hot: false },
-  ]
+    { to: '/inventory', module: 'inventory', icon: AlertTriangle, label: 'Low stock', value: `${a.low} SKUs`, hint: 'At or below reorder level', hot: a.low > 0 },
+    { to: '/inventory', module: 'inventory', icon: PackageX, label: 'Dead stock', value: a.costKnown ? inrShort(a.deadValue) : `${a.deadCount} products`, hint: `${a.deadCount} products unsold ${deadDays}+ days`, hot: a.deadCount > 0 },
+    { to: '/purchases', module: 'purchases', icon: Truck, label: 'Supplier dues', value: inrShort(a.dues), hint: 'Outstanding payable', hot: a.dues > 0 },
+    { to: '/trips', module: 'trips', icon: Plane, label: 'Buying trips', value: `${a.ongoing.length} ongoing`, hint: a.ongoing.map((t) => t.city).join(', ') || 'None on the road', hot: false },
+  ] as const
   return (
     <Card className="h-full">
       <CardHeader>
@@ -107,17 +104,17 @@ export function AlertsCard() {
       <CardContent className="grid grid-cols-2 gap-2.5">
         {items.map((it, i) => (
           <motion.div key={it.label} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ ...spring, delay: i * 0.04 }}>
-            <Link to={it.to} className="group flex h-full flex-col rounded-xl border bg-muted/40 p-3 transition-colors hover:border-primary/40 hover:bg-muted">
+            <AlertTile to={modules.includes(it.module) ? it.to : undefined}>
               <div className="flex items-center justify-between">
                 <span className={it.hot ? 'grid size-7 place-items-center rounded-lg bg-primary/10 text-primary' : 'chrome grid size-7 place-items-center rounded-lg'}>
                   <it.icon className="size-3.5" />
                 </span>
-                <ArrowUpRight className="size-3.5 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                {modules.includes(it.module) && <ArrowUpRight className="size-3.5 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />}
               </div>
               <span className="mt-2 text-[11px] uppercase tracking-wider text-muted-foreground">{it.label}</span>
               <span className="tabular text-lg font-semibold leading-tight">{it.value}</span>
               <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{it.hint}</span>
-            </Link>
+            </AlertTile>
           </motion.div>
         ))}
       </CardContent>
@@ -128,6 +125,7 @@ export function AlertsCard() {
 export function RecentBills() {
   const sales = useStore((s) => s.sales)
   const customers = useStore((s) => s.customers)
+  const canOpenReturns = useCurrentUser().modules.includes('returns')
   const rows = useMemo(() => {
     const cm = new Map(customers.map((c) => [c.id, c.name]))
     return [...sales].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6).map((s) => ({ s, customer: s.customerId ? cm.get(s.customerId) : undefined }))
@@ -135,8 +133,8 @@ export function RecentBills() {
   return (
     <Card className="h-full">
       <CardHeader className="flex flex-row items-center justify-between">
-        <div><CardTitle>Recent bills</CardTitle><CardDescription>Store & Shopify orders</CardDescription></div>
-        <Link to="/returns" className="text-xs font-medium text-primary hover:underline">All bills</Link>
+        <div><CardTitle>Recent bills</CardTitle><CardDescription>Store & online orders</CardDescription></div>
+        {canOpenReturns && <Link to="/returns" className="text-xs font-medium text-primary hover:underline">All bills</Link>}
       </CardHeader>
       <CardContent>
         <ul className="divide-y">

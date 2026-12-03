@@ -1,9 +1,10 @@
 import {
   addDays, differenceInCalendarDays, format, startOfDay, startOfMonth, subDays, subMonths, addMonths,
 } from 'date-fns'
-import { saleNet } from '@/lib/store'
+import { saleNet } from '@/lib/money'
 import { gstReport, gstTables } from '@/lib/billing'
-import type { Category, Channel, Customer, Product, ReturnEntry, Sale, SaleItem, Variant } from '@/lib/types'
+import { printHtml } from '@/lib/download'
+import type { Channel, Customer, Product, ReturnEntry, Sale, SaleItem, Variant } from '@/lib/types'
 
 export type RangeMode = 'daily' | 'weekly' | 'monthly' | 'custom'
 export type ChannelFilter = 'all' | Channel
@@ -58,8 +59,6 @@ export function kpis(sales: Sale[]) {
   return { revenue, profit, bills, units, avgBill: bills ? revenue / bills : 0, ipb: bills ? units / bills : 0 }
 }
 
-export const delta = (a: number, b: number) => (b ? ((a - b) / b) * 100 : a ? 100 : 0)
-
 export function trend(cur: Sale[], prev: Sale[], r: Range) {
   const n = r.hourly ? 24 : differenceInCalendarDays(r.to, r.from)
   const rows = Array.from({ length: n }, (_, i) => ({
@@ -72,7 +71,7 @@ export function trend(cur: Sale[], prev: Sale[], r: Range) {
   return r.hourly ? rows.slice(9, 23) : rows // ponytail: daily view shows shop hours 9a–10p; online orders outside that still count in KPIs
 }
 
-export const stockOf = (v: Variant, ch: ChannelFilter) => ch === 'store' ? v.stockOffline : ch === 'online' ? v.stockOnline : v.stockOffline + v.stockOnline
+const stockOf = (v: Variant, ch: ChannelFilter) => ch === 'store' ? v.stockOffline : ch === 'online' ? v.stockOnline : v.stockOffline + v.stockOnline
 
 export function movers(ls: Line[], products: Product[], variants: Variant[], ch: ChannelFilter, days: number) {
   const units = new Map<string, number>()
@@ -86,8 +85,6 @@ export function movers(ls: Line[], products: Product[], variants: Variant[], ch:
   }).sort((a, b) => b.units - a.units)
 }
 
-export const CATEGORIES: Category[] = ['Shirts', 'T-Shirts', 'Jeans', 'Trousers', 'Ethnic', 'Jackets', 'Sneakers', 'Formal Shoes', 'Sandals', 'Accessories']
-
 export function byKey<K extends string>(ls: Line[], key: (l: Line) => K | undefined) {
   const m = new Map<K, { revenue: number; netRevenue: number; cogs: number; units: number }>()
   for (const l of ls) {
@@ -100,33 +97,10 @@ export function byKey<K extends string>(ls: Line[], key: (l: Line) => K | undefi
 }
 export const margin = (e?: { netRevenue: number; cogs: number }) => (e && e.netRevenue ? ((e.netRevenue - e.cogs) / e.netRevenue) * 100 : 0)
 
-export const APPAREL_SIZES = ['S', 'M', 'L', 'XL', 'XXL']
-export const SHOE_SIZES = ['UK 6', 'UK 7', 'UK 8', 'UK 9', 'UK 10']
-
-// ---------- printing & CSV
-export function printHtml(html: string) {
-  // own throwaway node: never touch a React-managed #print-root (POS/Barcodes render their own)
-  const root = document.createElement('div')
-  root.id = 'print-root'
-  root.innerHTML = html
-  document.body.appendChild(root)
-  window.print()
-  root.remove()
-}
-
+// ---------- printing
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 export interface Report { columns: string[]; rows: (string | number)[][] }
-
-export function downloadCsv(name: string, r: Report) {
-  const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const csv = [r.columns, ...r.rows].map((row) => row.map(cell).join(',')).join('\n')
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  a.download = `${name}.csv`
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
 
 export function printReport(title: string, subtitle: string, r: Report) {
   printHtml(`<div style="font-family:system-ui;padding:24px;color:#000">
@@ -186,7 +160,8 @@ export function buildReport(key: ReportKey, ctx: ReportCtx, now = new Date()): R
     }
     case 'gst': { // the same GSTR-1 HSN table as Finance → GST, limited to the chosen channel
       const byId = new Map(ctx.sales.map((s) => [s.id, s]))
-      const returned = ctx.returns.map((entry) => ({ entry, sale: byId.get(entry.saleId)! }))
+      // The server loads 12 months of bills (plus those behind recent returns), so an old return's bill can be missing.
+      const returned = ctx.returns.flatMap((entry) => { const sale = byId.get(entry.saleId); return sale ? [{ entry, sale }] : [] })
         .filter(({ entry, sale }) => inWindow({ ...sale, date: entry.date }, ctx.range.from, ctx.range.to, ctx.channel))
       return gstTables(gstReport(sales, returned, (id) => pmap.get(id)?.hsn ?? '—'), '').hsn
     }

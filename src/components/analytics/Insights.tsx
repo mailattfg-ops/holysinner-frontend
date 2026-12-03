@@ -8,13 +8,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardAction }
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ProductThumb, spring, stagger } from '@/components/common'
-import { lastSoldByProduct, saleNet } from '@/lib/store'
+import { saleNet } from '@/lib/money'
 import { fAgo, inr, inrShort, num } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Product, Sale, Variant } from '@/lib/types'
-import {
-  APPAREL_SIZES, CATEGORIES, SHOE_SIZES, byKey, inWindow, margin, movers, trend, type ChannelFilter, type Line, type Range,
-} from './lib'
+import { byKey, inWindow, margin, movers, trend, type ChannelFilter, type Line, type Range } from './lib'
+import { APPAREL_SIZES, CATEGORIES, DAY, SHOE_SIZES, lastSoldByProduct } from '@/lib/catalog'
 
 export function Section({ title, description, action, children, className }: { title: string; description?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -264,7 +263,7 @@ const HOURS = Array.from({ length: 13 }, (_, i) => i + 10) // 10am – 10pm
 
 export function Heatmap({ allSales, channel }: { allSales: Sale[]; channel: ChannelFilter }) {
   const { grid, max } = useMemo(() => {
-    const now = new Date(), from = new Date(now.getTime() - 30 * 86400000)
+    const now = new Date(), from = new Date(now.getTime() - 30 * DAY)
     const grid = DOW.map(() => HOURS.map(() => 0))
     for (const s of allSales) {
       if (!inWindow(s, from, now, channel)) continue

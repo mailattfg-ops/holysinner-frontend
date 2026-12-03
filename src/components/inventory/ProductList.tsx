@@ -10,7 +10,8 @@ import { EmptyState, ProductThumb, spring } from '@/components/common'
 import { inr } from '@/lib/format'
 import type { Product, Variant } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { CATEGORIES, isLow, levelClass, marginPct, totalQty } from './lib'
+import { levelClass, marginPct } from './lib'
+import { CATEGORIES, isLow, totalQty } from '@/lib/catalog'
 
 export type View = 'combined' | 'store' | 'online'
 const PAGE = 30

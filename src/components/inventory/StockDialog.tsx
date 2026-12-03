@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRight, Minus, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { errorMessage } from '@/lib/api'
@@ -20,7 +20,7 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
 }) {
   const variants = useStore((s) => s.variants)
   const products = useStore((s) => s.products)
-  const [sku, setSku] = useState('')
+  const [sku, setSku] = useState(variantId ?? '') // remounted (keyed) on each open, so this is fresh every time
   const [tab, setTab] = useState(mode)
   const [channel, setChannel] = useState<Channel>('store')
   const [sign, setSign] = useState<'+' | '-'>('-')
@@ -28,11 +28,6 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
   const [saving, guard] = useSaving()
   const [reason, setReason] = useState<string>('Damaged')
   const [from, setFrom] = useState<Channel>('store')
-
-  useEffect(() => {
-    if (!open) return
-    setSku(variantId ?? ''); setTab(mode); setQty('1'); setSign('-'); setReason('Damaged')
-  }, [open, variantId, mode])
 
   // Case-insensitive: accessory SKUs end in mixed-case "Free", so uppercasing the input never matched them.
   const v = useMemo(() => variants.find((x) => x.id.toUpperCase() === sku.trim().toUpperCase() || x.barcode === sku.trim()), [variants, sku])
@@ -68,7 +63,7 @@ export function StockDialog({ open, onOpenChange, variantId, mode = 'adjust' }: 
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Stock control</DialogTitle>
-          <DialogDescription>Adjust a channel's count or move units between store and Shopify.</DialogDescription>
+          <DialogDescription>Adjust a channel's count or move units between the store and online pools.</DialogDescription>
         </DialogHeader>
 
         {!variantId && (

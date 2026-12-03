@@ -8,9 +8,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { AnimatedNumber, StatCard, spring } from '@/components/common'
 import { CategoryDonut, HourlyChart, SalesTrend } from '@/components/dashboard/charts'
 import { AlertsCard, RecentActivity, RecentBills, TopProducts } from '@/components/dashboard/panels'
-import { pctDelta } from '@/components/finance/money'
-import { profitAndLoss, saleNet, useCurrentUser, useStore } from '@/lib/store'
-import { inr, inrShort } from '@/lib/format'
+import { useCurrentUser, useStore } from '@/lib/store'
+import { profitAndLoss, saleNet } from '@/lib/money'
+import { inr, inrShort, pctDelta } from '@/lib/format'
 import type { Sale } from '@/lib/types'
 
 function totals(sales: Sale[], from: Date, to: Date) {

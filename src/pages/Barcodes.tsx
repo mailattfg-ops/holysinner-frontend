@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { BarcodeSvg, PageHeader, ProductThumb, spring } from '@/components/common'
-import { CATEGORIES } from '@/components/inventory/lib'
+import { CATEGORIES } from '@/lib/catalog'
 import { inr } from '@/lib/format'
 import { productMap, useStore } from '@/lib/store'
 import type { Product, Variant } from '@/lib/types'
@@ -62,7 +62,6 @@ export default function BarcodesPage() {
 
   const print = () => {
     if (!labels.length) return toast.error('Select at least one variant')
-    useStore.getState().log('Barcodes printed', `${labels.length} labels · ${PRESETS[preset].label}`)
     window.print()
   }
 
@@ -215,7 +214,9 @@ function Label({ v, p, w, h, shopName }: { v: Variant; p: Product; w: number; h:
 
 function SidePanel({ variants, pm }: { variants: Variant[]; pm: Map<string, Product> }) {
   const [code, setCode] = useState('')
-  const hit = code.trim() ? variants.find((v) => v.barcode === code.trim() || v.id === code.trim().toUpperCase()) : undefined
+  // SKUs match whatever case is typed: accessory SKUs end in "Free", so upper-casing the input never found them.
+  const typed = code.trim()
+  const hit = typed ? variants.find((v) => v.barcode === typed || v.id.toLowerCase() === typed.toLowerCase()) : undefined
   const p = hit && pm.get(hit.productId)
   return (
     <div className="grid content-start gap-4">
@@ -229,7 +230,7 @@ function SidePanel({ variants, pm }: { variants: Variant[]; pm: Map<string, Prod
       <Card className="py-4">
         <CardContent className="grid gap-3 px-4">
           <p className="text-sm font-medium">Lookup barcode</p>
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan or type EAN-13 / SKU" inputMode="numeric" className="font-mono" />
+          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Scan or type EAN-13 / SKU" className="font-mono" />
           {code.trim() && (hit && p ? (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="grid gap-2 rounded-xl border bg-muted/40 p-3">
               <div className="flex items-center gap-2.5">

@@ -4,11 +4,9 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { cleanPhone, PHONE_RE } from '@/lib/format'
+import { BDAY_RE, cleanPhone, PHONE_RE } from '@/lib/format'
 import { errorMessage } from '@/lib/api'
 import { useStore } from '@/lib/store'
-
-export const BDAY_RE = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
 
 export function AddCustomerDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated?: (id: string) => void }) {
   const addCustomer = useStore((s) => s.addCustomer)

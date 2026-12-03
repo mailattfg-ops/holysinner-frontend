@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useStore } from '@/lib/store'
 import { inr } from '@/lib/format'
-import { downloadCsv, inRange } from './money'
+import { inRange } from './money'
+import { downloadCsv } from '@/lib/download'
 
 type Range = { from: Date; to: Date }
 type Loaded = { key: string; report?: GstReport; error?: string }
@@ -74,7 +75,7 @@ export function GstTab({ range }: { range: Range }) {
         {r && <GstTables r={r} shopState={shopState} />}
         <p className="text-xs text-muted-foreground">
           Returns are subtracted in the month they happen, so a filed month never changes. Slabs: apparel & footwear ≤ ₹2,500/piece at 5%, above at 18%.
-          Input tax credit on purchases is not netted here. Inter-state place of supply isn't recorded yet (it comes with Shopify shipping addresses).
+          Input tax credit on purchases is not netted here. Inter-state place of supply isn't recorded yet: online bills don't carry a ship-to state.
         </p>
       </CardContent>
     </Card>

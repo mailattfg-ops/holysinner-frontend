@@ -4,7 +4,8 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAx
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { saleNet, useStore } from '@/lib/store'
+import { useStore } from '@/lib/store'
+import { saleNet } from '@/lib/money'
 import { inr, inrShort } from '@/lib/format'
 import type { Category } from '@/lib/types'
 

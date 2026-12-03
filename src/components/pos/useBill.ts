@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { computeBill, gstRateFor, redeemablePoints } from '@/lib/billing'
+import { computeBill, gstRateFor, manualDiscountLimit, redeemablePoints } from '@/lib/billing'
 import { inr } from '@/lib/format'
 import { productMap, useStore, variantMap, type CartLine } from '@/lib/store'
 import type { PayMode } from '@/lib/types'
@@ -19,6 +19,8 @@ export function useBill() {
   const offers = useStore((s) => s.offers)
   const creditNotes = useStore((s) => s.creditNotes)
   const pointValue = useStore((s) => s.settings.pointValue)
+  const maxDiscountPct = useStore((s) => s.settings.maxDiscountPct)
+  const role = useStore((s) => s.users.find((u) => u.id === s.currentUserId)?.role)
 
   const [lines, setLines] = useState<CartLine[]>([])
   const [customerId, setCustomerId] = useState<string>()
@@ -68,7 +70,12 @@ export function useBill() {
       }
     }
   }
-  const error = !lines.length ? 'Cart is empty' : payError
+  // The same limits the server enforces, so the cashier sees them before charging.
+  const discountLimit = manualDiscountLimit(pre.subtotal, role, maxDiscountPct)
+  const error = !lines.length ? 'Cart is empty'
+    : manualDiscount > discountLimit ? `Discount limit ${inr(discountLimit)} (${maxDiscountPct}%)`
+    : cn?.customerId && cn.customerId !== customerId ? `${cn.no} belongs to another customer`
+    : payError
 
   const add = (variantId: string) => {
     const v = vmap.get(variantId)

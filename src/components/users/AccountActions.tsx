@@ -7,9 +7,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useStore } from '@/lib/store'
+import { PIN_RE } from '@/lib/format'
 import type { User } from '@/lib/types'
-
-const PIN_RE = /^\d{4,6}$/
+import { useSaving } from '@/lib/useSaving'
 
 // Owner-only, server mode: reset a forgotten PIN, or deactivate / reactivate someone. Never shown on the owner's own card.
 export function AccountActions({ u }: { u: User }) {
@@ -37,20 +37,17 @@ export function AccountActions({ u }: { u: User }) {
 
 function PinForm({ u, onDone }: { u: User; onDone: () => void }) {
   const [pin, setPin] = useState('')
-  const [saving, setSaving] = useState(false)
-  const save = async () => {
+  const [saving, guard] = useSaving()
+  const save = () => guard(async () => {
     if (!PIN_RE.test(pin)) return toast.error('PIN must be 4–6 digits')
-    setSaving(true)
     try {
       await useStore.getState().resetPin(u.id, pin)
       toast.success(`New PIN set for ${u.name}`, { description: 'Their other devices are signed out. Share the PIN in person.' })
       onDone()
     } catch (e) {
       toast.error('PIN not changed', { description: errorMessage(e) })
-    } finally {
-      setSaving(false)
     }
-  }
+  })
   return (
     <>
       <DialogHeader>
@@ -70,19 +67,16 @@ function PinForm({ u, onDone }: { u: User; onDone: () => void }) {
 }
 
 function DeactivateForm({ u, onDone }: { u: User; onDone: () => void }) {
-  const [saving, setSaving] = useState(false)
-  const save = async () => {
-    setSaving(true)
+  const [saving, guard] = useSaving()
+  const save = () => guard(async () => {
     try {
       await useStore.getState().updateUser(u.id, { active: false })
       toast.success(`${u.name} deactivated`, { description: 'Signed out everywhere. Their bills and history stay.' })
       onDone()
     } catch (e) {
       toast.error('User not deactivated', { description: errorMessage(e) })
-    } finally {
-      setSaving(false)
     }
-  }
+  })
   return (
     <>
       <DialogHeader>

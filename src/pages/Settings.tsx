@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { printHtml } from '@/components/analytics/lib'
+import { printHtml } from '@/lib/download'
 import { errorMessage, serverMode } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { fAgo, fDateTime, inr } from '@/lib/format'
@@ -45,7 +45,7 @@ function ShopProfile() {
   const updateSettings = useStore((s) => s.updateSettings)
   const [f, setF] = useState<Settings>(settings)
   const text = (k: keyof Settings) => ({ id: `st-${k}`, value: String(f[k]), onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value })) })
-  const num = (k: 'pointsPer100' | 'pointValue' | 'deadStockDays') => ({ id: `st-${k}`, type: 'number', min: 0, step: k === 'pointValue' ? 0.25 : 1, value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: Number(e.target.value) })) })
+  const num = (k: 'pointsPer100' | 'pointValue' | 'deadStockDays' | 'maxDiscountPct') => ({ id: `st-${k}`, type: 'number', min: 0, step: k === 'pointValue' ? 0.25 : 1, value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: Number(e.target.value) })) })
   const save = (what: string, keys: (keyof Settings)[]) => updateSettings(Object.fromEntries(keys.map((k) => [k, f[k]]))).then(
     () => toast.success(`${what} saved`),
     (e) => toast.error(`${what} not saved`, { description: errorMessage(e) }),
@@ -65,13 +65,17 @@ function ShopProfile() {
         <div className="mt-4 flex justify-end"><Button onClick={() => save('Shop profile', ['shopName', 'tagline', 'address', 'state', 'gstin', 'phone', 'receiptFooter'])}>Save profile</Button></div>
       </Section>
       <Section title="Billing & loyalty" description="How customers earn and redeem points, and when stock counts as dead." icon={Calculator}>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Points per ₹100" id="st-pointsPer100"><Input {...num('pointsPer100')} /></Field>
           <Field label="₹ value per point" id="st-pointValue"><Input {...num('pointValue')} /></Field>
           <Field label="Dead stock after (days)" id="st-deadStockDays"><Input {...num('deadStockDays')} /></Field>
+          <Field label="Max manual discount (%)" id="st-maxDiscountPct"><Input {...num('maxDiscountPct')} max={100} /></Field>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">A ₹2,000 bill earns {Math.floor(2000 / 100) * f.pointsPer100} points worth {inr(Math.floor(2000 / 100) * f.pointsPer100 * f.pointValue, true)}.</p>
-        <div className="mt-4 flex justify-end"><Button onClick={() => save('Billing & loyalty', ['pointsPer100', 'pointValue', 'deadStockDays'])}>Save</Button></div>
+        <p className="mt-3 text-xs text-muted-foreground">
+          A ₹2,000 bill earns {Math.floor(2000 / 100) * f.pointsPer100} points worth {inr(Math.floor(2000 / 100) * f.pointsPer100 * f.pointValue, true)}.
+          Cashiers can take up to {f.maxDiscountPct}% off a bill by hand; the owner and managers have no limit.
+        </p>
+        <div className="mt-4 flex justify-end"><Button onClick={() => save('Billing & loyalty', ['pointsPer100', 'pointValue', 'deadStockDays', 'maxDiscountPct'])}>Save</Button></div>
       </Section>
     </>
   )
@@ -149,14 +153,14 @@ function Offers() {
   )
 }
 
-function Device({ icon: Icon, name, status, tone, children }: { icon: typeof Store; name: string; status: string; tone: 'ok' | 'soon'; children: ReactNode }) {
+function Device({ icon: Icon, name, status, children }: { icon: typeof Store; name: string; status: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-4">
       <div className="flex items-center gap-3">
         <span className="chrome grid size-10 shrink-0 place-items-center rounded-xl shadow-sm"><Icon className="size-5" /></span>
         <p className="flex-1 font-medium">{name}</p>
-        <Badge variant={tone === 'ok' ? 'outline' : 'secondary'} className={tone === 'ok' ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400' : ''}>
-          {tone === 'ok' && <span className="size-1.5 rounded-full bg-emerald-500" />}{status}
+        <Badge variant="outline" className="border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
+          <span className="size-1.5 rounded-full bg-emerald-500" />{status}
         </Badge>
       </div>
       <div className="text-sm text-muted-foreground">{children}</div>
@@ -169,38 +173,39 @@ function Hardware() {
   const shopify = useStore((s) => s.shopify)
   const [scan, setScan] = useState('')
   const [scanned, setScanned] = useState<string | null>(null)
-  // ponytail: browser print dialog stands in for ESC/POS over WebUSB; full build streams raw commands to the printer
+  // Bills print through the browser's print dialog (owner decision, 2026-11-28: no direct ESC/POS printing).
   const testPrint = () => {
     printHtml(`<div style="width:72mm;font-family:monospace;font-size:12px;padding:4mm;color:#000;text-align:center">
 <div style="font-size:16px;font-weight:bold">${settings.shopName.replace(/</g, '&lt;')}</div><div>Printer test slip</div>
-<div style="border-top:1px dashed #000;margin:6px 0"></div><div style="text-align:left">80mm · ESC/POS<br/>${fDateTime(new Date())}</div>
+<div style="border-top:1px dashed #000;margin:6px 0"></div><div style="text-align:left">80mm receipt<br/>${fDateTime(new Date())}</div>
 <div style="border-top:1px dashed #000;margin:6px 0"></div><div>If you can read this, billing is ready ✓</div></div>`)
     toast.success('Test slip sent to printer')
   }
   return (
     <Section title="Hardware & integrations" description="Plug-and-play at the counter, connected online." icon={Printer}>
       <div className="grid gap-3 md:grid-cols-2">
-        <Device icon={Printer} name="Thermal printer" status="Ready" tone="ok">
-          <p>80mm receipt printer · ESC/POS via WebUSB.</p>
+        <Device icon={Printer} name="Thermal printer" status="Ready">
+          <p>80mm receipt printer, through the browser's print dialog. Pick it once and the browser remembers.</p>
           <Button size="sm" variant="outline" className="mt-3" onClick={testPrint}><Printer className="size-3.5" />Test print</Button>
         </Device>
-        <Device icon={ScanBarcode} name="Barcode scanner" status="Ready" tone="ok">
+        <Device icon={ScanBarcode} name="Barcode scanner" status="Ready">
           <p>USB HID — works as a keyboard, no setup. Scan any tag into the box:</p>
           <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (scan.trim()) { setScanned(scan.trim()); setScan('') } }}>
             <Input value={scan} onChange={(e) => setScan(e.target.value)} placeholder="Click here, then scan" className="font-mono" aria-label="Scanner test" />
           </form>
           {scanned && <motion.p key={scanned} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="mt-2 text-foreground">Scanned: <span className="font-mono font-semibold">{scanned}</span></motion.p>}
         </Device>
-        <Device icon={ShoppingBag} name="Shopify" status={shopify.connected ? 'Connected' : 'Not connected'} tone="ok">
-          <p>{shopify.storeUrl} · last sync {fAgo(shopify.lastSync)}</p>
-          <Button asChild size="sm" variant="outline" className="mt-3"><Link to="/online">Open online store</Link></Button>
+        {!serverMode && ( // the demo simulates a Shopify store; the real shop's won't be connected (step 16 dropped)
+          <Device icon={ShoppingBag} name="Shopify (demo)" status={shopify.connected ? 'Connected' : 'Not connected'}>
+            <p>{shopify.storeUrl} · last sync {fAgo(shopify.lastSync)}</p>
+            <Button asChild size="sm" variant="outline" className="mt-3"><Link to="/online">Open online store</Link></Button>
+          </Device>
+        )}
+        <Device icon={MessageCircle} name="WhatsApp" status="Click-to-chat">
+          <p>Bills and offers open WhatsApp with the message ready to send. Free, no Business API account.</p>
         </Device>
-        <Device icon={MessageCircle} name="WhatsApp Business API" status="Phase 2" tone="soon">
-          <p>Phase 2 — currently uses click-to-chat links for bills and offers.</p>
-          <label className="mt-3 flex items-center gap-2"><Switch disabled />Auto-send e-bills <Badge variant="secondary">Coming soon</Badge></label>
-        </Device>
-        <Device icon={Calculator} name="Tally / accounting export" status="Phase 2" tone="soon">
-          <p>Phase 2 — daily vouchers exported to Tally Prime. Until then, use CSV reports in Analytics.</p>
+        <Device icon={Calculator} name="Accounting export" status="CSV">
+          <p>GST tables (GSTR-1) in Finance → GST, and sales reports in Analytics, download as CSV for the accountant.</p>
         </Device>
       </div>
     </Section>

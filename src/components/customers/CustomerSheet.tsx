@@ -11,12 +11,13 @@ import { Textarea } from '@/components/ui/textarea'
 import { stagger } from '@/components/common'
 import { useIsDesktop } from '@/components/trips/kit'
 import { errorMessage } from '@/lib/api'
-import { productMap, saleNet, useStore } from '@/lib/store'
+import { productMap, useStore } from '@/lib/store'
+import { saleNet } from '@/lib/money'
 import { fDate, fDateTime, inr, initials, num } from '@/lib/format'
 import type { Customer } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { cleanPhone, PHONE_RE } from '@/lib/format'
-import { BDAY_RE } from './AddCustomerDialog'
+import { BDAY_RE, cleanPhone, PHONE_RE } from '@/lib/format'
+import { DAY } from '@/lib/catalog'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fBday = (b: string) => `${Number(b.slice(3))} ${MONTHS[Number(b.slice(0, 2)) - 1]}`
@@ -24,8 +25,8 @@ function bdaySoon(b?: string) {
   if (!b) return false
   const now = new Date()
   const d = new Date(now.getFullYear(), Number(b.slice(0, 2)) - 1, Number(b.slice(3)))
-  if (d.getTime() < now.getTime() - 86400000) d.setFullYear(d.getFullYear() + 1)
-  return d.getTime() - now.getTime() < 30 * 86400000
+  if (d.getTime() < now.getTime() - DAY) d.setFullYear(d.getFullYear() + 1)
+  return d.getTime() - now.getTime() < 30 * DAY
 }
 
 export function CustomerSheet({ customerId, onClose }: { customerId: string | null; onClose: () => void }) {

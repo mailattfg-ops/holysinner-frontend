@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { BarcodeSvg } from '@/components/common'
-import { computeBill, pointsEarned } from '@/lib/billing'
+import { computeBill, pointsEarned, round2, splitTax } from '@/lib/billing'
 import { fDate, fDateTime, inr } from '@/lib/format'
 import { productMap, useStore } from '@/lib/store'
 import type { CreditNote, PayMode, Sale } from '@/lib/types'
@@ -11,7 +11,7 @@ export const PAY_LABEL: Record<PayMode, string> = { cash: 'Cash', upi: 'UPI', ca
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // Reconstruct the GST breakdown of a saved sale (offer + manual discount fold into one flat reduction — same pro-rata factor).
-export function saleTotals(sale: Sale) {
+function saleTotals(sale: Sale) {
   return computeBill(sale.items, { manualDiscount: sale.discount, pointsRedeemed: sale.pointsRedeemed, interState: sale.interState })
 }
 
@@ -75,7 +75,7 @@ export function Receipt({ sale, className }: { sale: Sale; className?: string })
       {t.slabs.map((s) => (
         <div key={s.rate}>
           <Row l={`@${s.rate}% on ${money(s.taxable)}`} r={money(s.tax)} />
-          {!sale.interState && <div className="pl-2 text-black/70">CGST {s.rate / 2}% {money(s.tax / 2)} · SGST {s.rate / 2}% {money(s.tax / 2)}</div>}
+          {!sale.interState && <div className="pl-2 text-black/70">CGST {s.rate / 2}% {money(splitTax(s.tax).cgst)} · SGST {s.rate / 2}% {money(splitTax(s.tax).sgst)}</div>}
         </div>
       ))}
       <Row l={sale.interState ? 'IGST' : 'Total GST'} r={money(t.taxTotal)} />
@@ -104,7 +104,8 @@ export function TaxInvoice({ sale, className }: { sale: Sale; className?: string
   const rows = sale.items.map((i) => {
     const gross = i.price * i.qty * factor
     const taxable = gross / (1 + i.gstRate / 100)
-    return { ...i, hsn: pmap.get(i.productId)?.hsn ?? '-', taxable, tax: gross - taxable, gross }
+    const tax = round2(gross - taxable)
+    return { ...i, hsn: pmap.get(i.productId)?.hsn ?? '-', taxable, tax, ...splitTax(tax), gross }
   })
   const th = 'border border-black/40 px-1.5 py-1 text-left font-semibold'
   const td = 'border border-black/40 px-1.5 py-1 tabular'
@@ -149,8 +150,8 @@ export function TaxInvoice({ sale, className }: { sale: Sale; className?: string
               {sale.interState
                 ? <td className={td}>{money(r.tax)}<div className="text-[10px]">@{r.gstRate}%</div></td>
                 : <>
-                    <td className={td}>{money(r.tax / 2)}<div className="text-[10px]">@{r.gstRate / 2}%</div></td>
-                    <td className={td}>{money(r.tax / 2)}<div className="text-[10px]">@{r.gstRate / 2}%</div></td>
+                    <td className={td}>{money(r.cgst)}<div className="text-[10px]">@{r.gstRate / 2}%</div></td>
+                    <td className={td}>{money(r.sgst)}<div className="text-[10px]">@{r.gstRate / 2}%</div></td>
                   </>}
               <td className={td}>{money(r.gross)}</td>
             </tr>

@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { errorMessage } from '@/lib/api'
+import { splitTax } from '@/lib/billing'
 import { inr } from '@/lib/format'
 import { useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
@@ -18,6 +20,7 @@ import type { Bill, SplitKey, TenderMode } from './useBill'
 const money = (x: number) => inr(x, true)
 
 export function CartPanel({ bill, onCharge, className }: { bill: Bill; onCharge: () => void; className?: string }) {
+  const pointValue = useStore((s) => s.settings.pointValue)
   return (
     <div className={cn('flex flex-col gap-4', className)}>
       <section>
@@ -31,9 +34,9 @@ export function CartPanel({ bill, onCharge, className }: { bill: Bill; onCharge:
         <CustomerPicker customer={bill.customer} onChange={bill.setCustomerId} />
         {bill.customer && bill.customer.loyaltyPoints > 0 && (
           <label className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
-            <span>Redeem points <span className="text-xs text-muted-foreground">({bill.customer.loyaltyPoints} available · ₹1 each)</span></span>
+            <span>Redeem points <span className="text-xs text-muted-foreground">({bill.customer.loyaltyPoints} available · {inr(pointValue, true)} each)</span></span>
             <span className="flex items-center gap-2">
-              {bill.redeem && <span className="tabular text-xs font-medium text-primary">-{inr(bill.pointsToRedeem)}</span>}
+              {bill.redeem && <span className="tabular text-xs font-medium text-primary">-{inr(bill.totals.pointsRedeemed, true)}</span>}
               <Switch checked={bill.redeem} onCheckedChange={bill.setRedeem} />
             </span>
           </label>
@@ -44,7 +47,10 @@ export function CartPanel({ bill, onCharge, className }: { bill: Bill; onCharge:
       <Payment bill={bill} />
       <Button size="lg" className="h-14 w-full text-base shadow-lg shadow-primary/20" disabled={!!bill.error} onClick={onCharge}>
         <ReceiptText className="size-5" />
-        {bill.error && bill.lines.length ? bill.error : <>Charge <span className="tabular">{inr(bill.totals.total)}</span></>}
+        {/* What's left to collect: a credit note (e.g. an exchange's) is already taken off. */}
+        {bill.error && bill.lines.length ? bill.error
+          : bill.cn && bill.due === 0 ? `Pay with ${bill.cn.no}`
+          : <>Charge <span className="tabular">{inr(bill.due)}</span></>}
         <kbd className="ml-auto rounded border border-white/30 bg-white/10 px-1.5 text-[10px] font-normal">F9</kbd>
       </Button>
     </div>
@@ -143,7 +149,7 @@ function Totals({ bill }: { bill: Bill }) {
       <Separator className="my-1.5" />
       <Row l="Taxable value" r={money(t.taxable)} muted />
       {[...t.slabs].sort((a, b) => a.rate - b.rate).map((s) => (
-        <Row key={s.rate} muted l={<>GST {s.rate}% <span className="opacity-70">on {inr(s.taxable)}</span></>} r={`CGST ${money(s.tax / 2)} · SGST ${money(s.tax / 2)}`} />
+        <Row key={s.rate} muted l={<>GST {s.rate}% <span className="opacity-70">on {inr(s.taxable)}</span></>} r={`CGST ${money(splitTax(s.tax).cgst)} · SGST ${money(splitTax(s.tax).sgst)}`} />
       ))}
       {t.roundOff !== 0 && <Row l="Round off" r={money(t.roundOff)} muted />}
       <div className="flex items-end justify-between pt-1.5">
@@ -161,11 +167,16 @@ const MODES: { v: TenderMode; label: string; icon: typeof Banknote }[] = [
 
 function Payment({ bill }: { bill: Bill }) {
   const { pay, setPay, due } = bill
-  const creditNotes = useStore((s) => s.creditNotes)
   const [cnInput, setCnInput] = useState('')
   const [cnErr, setCnErr] = useState('')
-  const applyCn = () => {
-    const c = creditNotes.find((x) => x.no.toLowerCase() === cnInput.trim().toLowerCase())
+  // Notes are fetched fresh (server mode): another till may have issued this one, or spent part of it, since login.
+  const applyCn = async () => {
+    try {
+      await useStore.getState().refreshCreditNotes()
+    } catch (e) {
+      return setCnErr(errorMessage(e))
+    }
+    const c = useStore.getState().creditNotes.find((x) => x.no.toLowerCase() === cnInput.trim().toLowerCase())
     if (!c) return setCnErr('Credit note not found')
     if (c.balance <= 0) return setCnErr(`${c.no} is fully used`)
     setPay({ ...pay, cnNo: c.no }); setCnInput(''); setCnErr('')

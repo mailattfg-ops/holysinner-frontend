@@ -13,6 +13,7 @@ import { stagger } from '@/components/common'
 import { useStore } from '@/lib/store'
 import { fDate, inr, initials } from '@/lib/format'
 import type { Supplier } from '@/lib/types'
+import { useSaving } from '@/lib/useSaving'
 
 export function SuppliersTab() {
   const suppliers = useStore((s) => s.suppliers)
@@ -34,22 +35,19 @@ export function SuppliersTab() {
 
   const due = paying ? rows.find((r) => r.s.id === paying.id)?.due ?? 0 : 0
 
-  const [saving, setSaving] = useState(false) // a second tap while the server answers would pay twice
-  const pay = async () => {
-    if (!paying || saving) return
+  const [saving, guard] = useSaving() // a second tap while the server answers would pay twice
+  const pay = () => guard(async () => {
+    if (!paying) return
     const asked = Math.min(Number(amount) || 0, due)
     if (asked <= 0) return toast.error('Enter an amount up to the outstanding balance')
-    setSaving(true)
     try {
       const paidTotal = await paySupplier(paying.id, asked) // settles the oldest unpaid bills first
       toast.success(`Paid ${inr(paidTotal)} to ${paying.name}`, { description: `Balance due: ${inr(due - paidTotal)}` })
       setPaying(null); setAmount('')
     } catch (e) {
       toast.error('Payment not saved', { description: errorMessage(e) })
-    } finally {
-      setSaving(false)
     }
-  }
+  })
 
   return (
     <>

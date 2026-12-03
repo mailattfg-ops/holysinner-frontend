@@ -1,8 +1,8 @@
 import { addMonths, format, startOfMonth } from 'date-fns'
-import { profitAndLoss, type State } from '@/lib/store'
+import { profitAndLoss, type PnlInput } from '@/lib/money'
 import type { User } from '@/lib/types'
 
-export type PnlSlice = Pick<State, 'sales' | 'expenses' | 'salaryPayments' | 'trips'>
+export type PnlSlice = PnlInput
 
 /** Month window [from, to) — offset 0 = this month, -1 = last month. */
 export function monthWindow(offset = 0, now = new Date()) {
@@ -32,14 +32,4 @@ export const inRange = (d: string, from: Date, to: Date) => { const t = new Date
 
 export const holdersOf = (users: User[]) => users.filter((u) => (u.sharePct ?? 0) > 0)
 
-export const pctDelta = (cur: number, prev: number) => (prev ? ((cur - prev) / Math.abs(prev)) * 100 : undefined)
-
 export const pctOf = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0)
-
-export function downloadCsv(filename: string, rows: (string | number)[][]) {
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  const a = Object.assign(document.createElement('a'), { href: url, download: filename })
-  a.click()
-  URL.revokeObjectURL(url)
-}
