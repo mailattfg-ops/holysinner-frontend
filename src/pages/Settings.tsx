@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { /* Link, */ useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
 import {
-  BadgePercent, Calculator, MessageCircle, Moon, Pencil, Plus, Printer, RotateCcw, ScanBarcode, ShoppingBag, Store, Sun, TriangleAlert,
+  BadgePercent, Calculator, MessageCircle, Moon, Pencil, Plus, Printer, RotateCcw, ScanBarcode, /* ShoppingBag, */ Store, Sun, TriangleAlert,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader, spring, stagger } from '@/components/common'
@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { printHtml } from '@/lib/download'
 import { errorMessage, serverMode } from '@/lib/api'
 import { useStore } from '@/lib/store'
-import { fAgo, fDateTime, inr } from '@/lib/format'
+import { /* fAgo, */ fDateTime, inr } from '@/lib/format'
 import type { Offer, Settings } from '@/lib/types'
 
 function Field({ label, id, children, className }: { label: string; id?: string; children: ReactNode; className?: string }) {
@@ -170,7 +170,7 @@ function Device({ icon: Icon, name, status, children }: { icon: typeof Store; na
 
 function Hardware() {
   const settings = useStore((s) => s.settings)
-  const shopify = useStore((s) => s.shopify)
+  // const shopify = useStore((s) => s.shopify)
   const [scan, setScan] = useState('')
   const [scanned, setScanned] = useState<string | null>(null)
   // Bills print through the browser's print dialog (owner decision, 2026-11-28: no direct ESC/POS printing).
@@ -195,12 +195,12 @@ function Hardware() {
           </form>
           {scanned && <motion.p key={scanned} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="mt-2 text-foreground">Scanned: <span className="font-mono font-semibold">{scanned}</span></motion.p>}
         </Device>
-        {!serverMode && ( // the demo simulates a Shopify store; the real shop's won't be connected (step 16 dropped)
+        {/* {!serverMode && ( // the demo simulates a Shopify store; the real shop's won't be connected (step 16 dropped)
           <Device icon={ShoppingBag} name="Shopify (demo)" status={shopify.connected ? 'Connected' : 'Not connected'}>
             <p>{shopify.storeUrl} · last sync {fAgo(shopify.lastSync)}</p>
             <Button asChild size="sm" variant="outline" className="mt-3"><Link to="/online">Open online store</Link></Button>
           </Device>
-        )}
+        )} */}
         <Device icon={MessageCircle} name="WhatsApp" status="Click-to-chat">
           <p>Bills and offers open WhatsApp with the message ready to send. Free, no Business API account.</p>
         </Device>

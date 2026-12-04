@@ -1,5 +1,5 @@
 import {
-  BarChart3, Boxes, Barcode, Crown, LayoutDashboard, Plane, ReceiptText, Settings, ShoppingBag, Store,
+  BarChart3, Boxes, Barcode, Crown, LayoutDashboard, Plane, ReceiptText, Settings, /* ShoppingBag, */ Store,
   Undo2, Users, UserCog, Wallet,
 } from 'lucide-react'
 import type { ModuleKey } from './types'
@@ -13,7 +13,7 @@ export const NAV: NavItem[] = [
   { key: 'pos', label: 'POS Billing', path: '/pos', icon: ReceiptText, group: 'Sales' },
   { key: 'returns', label: 'Returns', path: '/returns', icon: Undo2, group: 'Sales' },
   { key: 'customers', label: 'Customers', path: '/customers', icon: Users, group: 'Sales' },
-  { key: 'online', label: 'Online Store', path: '/online', icon: ShoppingBag, group: 'Sales' },
+  // { key: 'online', label: 'Online Store', path: '/online', icon: ShoppingBag, group: 'Sales' },
   { key: 'inventory', label: 'Inventory', path: '/inventory', icon: Boxes, group: 'Stock' },
   { key: 'barcodes', label: 'Barcodes', path: '/barcodes', icon: Barcode, group: 'Stock' },
   { key: 'purchases', label: 'Purchases', path: '/purchases', icon: Store, group: 'Stock' },

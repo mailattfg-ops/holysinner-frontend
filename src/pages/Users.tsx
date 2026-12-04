@@ -95,6 +95,7 @@ function AddUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
 
 function UserCard({ u, onPreview, manage }: { u: User; onPreview: () => void; manage: boolean }) {
   const inactive = u.active === false
+  const shown = NAV.filter((n) => u.modules.includes(n.key)).length // hidden modules (Online Store) don't count
   return (
     <Card className={`chrome-border h-full py-4 ${inactive ? 'opacity-60' : ''}`}>
       <CardContent className="flex h-full flex-col gap-3 px-4">
@@ -109,7 +110,9 @@ function UserCard({ u, onPreview, manage }: { u: User; onPreview: () => void; ma
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {u.salary > 0 && <span>Salary <span className="font-medium text-foreground tabular">{inr(u.salary)}</span>/mo</span>}
           {u.sharePct ? <span>Share <span className="font-medium text-foreground tabular">{u.sharePct}%</span></span> : null}
-          <span><span className="font-medium text-foreground tabular">{u.modules.length}</span>/{NAV.length} modules</span>
+          {shown > 0
+            ? <span><span className="font-medium text-foreground tabular">{shown}</span>/{NAV.length} modules</span>
+            : !inactive && <span className="font-medium text-amber-600 dark:text-amber-400">No modules: can't open anything</span>}
         </div>
         <div className="mt-auto grid gap-1">
           <Button variant="outline" size="sm" disabled={inactive} onClick={onPreview}><Eye className="size-3.5" />Preview as {u.name.split(' ')[0]}</Button>
@@ -138,7 +141,7 @@ export default function UsersPage() {
     const first = NAV.find((n) => u.modules.includes(n.key))
     setUser(u.id)
     navigate(first?.path ?? '/')
-    toast(`Viewing as ${u.name}`, { description: `${u.role} sees ${u.modules.length} modules. Switch back from the user menu.` })
+    toast(`Viewing as ${u.name}`, { description: `${u.role} sees ${NAV.filter((n) => u.modules.includes(n.key)).length} modules. Switch back from the user menu.` })
   }
 
   return (

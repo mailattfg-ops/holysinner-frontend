@@ -1,7 +1,7 @@
 // The offline demo's stand-in for the API. Each function works out what the server would answer for the same
 // request, from the demo's in-memory data, so the store applies a demo answer and a server answer the same way.
 // ponytail: no real invoice series, oversell guard or ledger here (see progress.md "Known issues"); the server has them.
-import { allocateFifo, computeBill, ean13, gstRateFor, pointsEarned, pointsToReverse, returnAmounts, variantSkus } from './billing'
+import { allocateFifo, computeBill, ean13, gstRateFor, pointsEarned, pointsToReverse, returnAmounts, returnsWholeBill, variantSkus } from './billing'
 import type { SeedData } from './seed'
 import type { CheckoutInput, ReturnInput } from './store'
 import type { Channel, CreditNote, Customer, Product, Purchase, ReturnEntry, Sale, Transfer, Variant } from './types'
@@ -47,7 +47,7 @@ export function demoCheckout(s: Data, input: CheckoutInput): CheckoutResult {
 export function demoReturn(s: Data, { saleId, items, mode, reason }: ReturnInput): ReturnResult {
   const bill = s.sales.find((x) => x.id === saleId)!
   const refunded = s.returns.filter((r) => r.saleId === saleId).reduce((t, r) => t + r.amount, 0)
-  const amounts = returnAmounts(items.map((i) => ({ price: bill.items.find((x) => x.variantId === i.variantId)!.price, qty: i.qty })), bill, refunded)
+  const amounts = returnAmounts(items.map((i) => ({ price: bill.items.find((x) => x.variantId === i.variantId)!.price, qty: i.qty })), bill, refunded, returnsWholeBill(bill.items, items))
   const lines = items.map((i, k) => ({ ...i, amount: amounts[k]! }))
   const amount = lines.reduce((t, l) => t + l.amount, 0)
   const creditNoteNo = mode !== 'refund' ? `CN-${101 + s.creditNotes.length}` : undefined // an exchange's note pays the replacement

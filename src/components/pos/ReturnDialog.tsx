@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { errorMessage } from '@/lib/api'
-import { cashRefundable, returnAmounts } from '@/lib/billing'
+import { cashRefundable, returnAmounts, returnsWholeBill } from '@/lib/billing'
 import { fDateTime, inr } from '@/lib/format'
 import { productMap, refundedOn, useStore } from '@/lib/store'
 import type { ReturnEntry, Sale } from '@/lib/types'
@@ -47,7 +47,8 @@ function ReturnForm({ sale, onClose }: { sale: Sale; onClose: () => void }) {
 
   const picked = sale.items.filter((i) => qty[i.variantId] > 0)
   const refunded = useStore((s) => refundedOn(s.returns, sale.id))
-  const amount = returnAmounts(picked.map((i) => ({ price: i.price, qty: qty[i.variantId] })), sale, refunded).reduce((t, a) => t + a, 0)
+  const pickedLines = picked.map((i) => ({ variantId: i.variantId, price: i.price, qty: qty[i.variantId] }))
+  const amount = returnAmounts(pickedLines, sale, refunded, returnsWholeBill(sale.items, pickedLines)).reduce((t, a) => t + a, 0)
   const allReturns = useStore((s) => s.returns)
   const cashLeft = useMemo(() => cashRefundable(sale, allReturns.filter((r) => r.saleId === sale.id)), [sale, allReturns])
   const overCash = mode === 'refund' && amount > cashLeft // the server refuses it too

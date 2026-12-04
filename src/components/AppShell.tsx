@@ -248,13 +248,14 @@ function MobileNav({ onMore }: { onMore: () => void }) {
   )
 }
 
-function NoAccess() {
+// noModules: the account has no module this build shows (e.g. only the hidden Online Store), so it can open nothing.
+function NoAccess({ noModules }: { noModules: boolean }) {
   return (
     <div className="grid min-h-[60vh] place-items-center text-center">
       <div>
         <span className="chrome mx-auto grid size-14 place-items-center rounded-2xl shadow"><Lock className="size-6 text-primary" /></span>
-        <h2 className="mt-4 text-lg font-semibold">No access to this module</h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">The admin hasn't enabled this module for your account. Ask the owner to grant access in Users &amp; Access.</p>
+        <h2 className="mt-4 text-lg font-semibold">{noModules ? 'No modules on your account' : 'No access to this module'}</h2>
+        <p className="mt-1 max-w-sm text-sm text-muted-foreground">{noModules ? 'Your account has no modules to open yet' : "The admin hasn't enabled this module for your account"}. Ask the owner to grant access in Users &amp; Access.</p>
       </div>
     </div>
   )
@@ -283,12 +284,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar md:flex">
         <div className="flex h-16 items-center px-5"><Logo /></div>
         <div className="flex-1 overflow-y-auto px-3 py-2"><SideNav /></div>
-        {!serverMode && ( // the demo's simulated Shopify store; the real shop's isn't connected
+        {/* {!serverMode && ( // the demo's simulated Shopify store; the real shop's isn't connected
           <div className="m-3 rounded-xl border bg-card p-3 text-xs">
             <div className="flex items-center gap-2"><span className="size-2 animate-pulse rounded-full bg-emerald-500" /><span className="font-medium">Shopify synced (demo)</span></div>
             <p className="mt-1 text-muted-foreground">Master inventory live across store &amp; online.</p>
           </div>
-        )}
+        )} */}
       </aside>
 
       <div className="md:pl-64">
@@ -310,7 +311,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <motion.div key={loc.pathname + user.id} initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}>
             {!user.modules.includes(current.key)
               // Someone without the dashboard (e.g. online-only staff) lands on their first module after login.
-              ? (loc.pathname === '/' && home ? <Navigate to={home.path} replace /> : <NoAccess />)
+              ? (loc.pathname === '/' && home ? <Navigate to={home.path} replace /> : <NoAccess noModules={!home} />)
               : children}
           </motion.div>
         </main>
