@@ -9,6 +9,7 @@ import { serverMode } from '@/lib/api'
 import { inr } from '@/lib/format'
 import { productMap, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
+import { primeBeep } from './beep'
 import { CameraScan } from './CameraScan'
 
 export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => void; inputRef: RefObject<HTMLInputElement | null> }) {
@@ -38,14 +39,15 @@ export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => voi
     inputRef.current?.select()
   }
 
-  // A camera read is always a barcode, whichever mode the text box is in.
-  const submit = (code = value, how = mode) => {
+  // A camera read is always a barcode, whichever mode the text box is in. True when an item was added.
+  const submit = (code = value, how = mode): boolean => {
     const c = code.trim()
-    if (!c) return
+    if (!c) return false
     const v = variants.find((x) => x.barcode === c) ?? (how === 'type' ? matches[0] : undefined)
-    if (!v) return fail(how === 'scan' ? `No item with barcode ${c}` : `Nothing matches “${c}”`)
+    if (!v) { fail(how === 'scan' ? `No item with barcode ${c}` : `Nothing matches “${c}”`); return false }
     onAdd(v.id)
     setValue('')
+    return true
   }
 
   // Demo helper: "types" a real barcode like a USB scanner would (fast keystrokes + Enter)
@@ -78,7 +80,7 @@ export function ScanBar({ onAdd, inputRef }: { onAdd: (variantId: string) => voi
         <div className="ml-auto flex gap-1.5">
           {/* Demo only: it drops a random in-stock item into the cart, which a real till must never do by accident. */}
           {!serverMode && <Button size="sm" variant="outline" onClick={simulate} disabled={busy}><Sparkles className="text-primary" />Simulate scan</Button>}
-          <Button size="icon-sm" variant="outline" aria-label="Scan with camera" onClick={() => setCamera(true)}><Camera /></Button>
+          <Button size="icon-sm" variant="outline" aria-label="Scan with camera" onClick={() => { primeBeep(); setCamera(true) }}><Camera /></Button>
         </div>
       </div>
       <CameraScan open={camera} onOpenChange={setCamera} onCode={(code) => submit(code, 'scan')} />

@@ -72,14 +72,14 @@ const start = (s: Session) => { accessToken = s.accessToken; sessionUserId = s.u
 export const login = async (phone: string, pin: string) => start(await api<Session>('/auth/login', { body: { phone, pin } }))
 
 // One refresh at a time, however many calls hit a 401 together. Resolves to null only when the server says there
-// is no valid session; a dropped connection rejects, so it isn't mistaken for being logged out.
+// is no valid session (no cookie at all comes back as { user: null }, not a 401); a dropped connection rejects, so it isn't mistaken for being logged out.
 // Two tabs refreshing at the same moment: the loser gets `refresh_raced` while the winner's new cookie lands, so it
 // waits a moment and tries once more with that cookie instead of being logged out.
 export function refreshSession() {
-  const call = () => api<Session>('/auth/refresh', { method: 'POST' })
+  const call = () => api<Session | { user: null }>('/auth/refresh', { method: 'POST' })
   refreshing ??= call()
     .catch(async (e) => { if (e instanceof ApiError && e.code === 'refresh_raced') { await sleep(400); return call() } throw e })
-    .then(start, (e) => { if (e instanceof ApiError && e.status === 401) return null; throw e })
+    .then((s) => ('accessToken' in s ? start(s) : null), (e) => { if (e instanceof ApiError && e.status === 401) return null; throw e })
     .finally(() => { refreshing = null })
   return refreshing
 }

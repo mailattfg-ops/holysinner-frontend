@@ -2,20 +2,24 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { beep } from './beep'
 
 // Reads product barcodes from the camera. Uses the browser's own BarcodeDetector where it exists (Android Chrome);
 // elsewhere (iPhone Safari, desktop browsers) ZXing, loaded only when the camera opens. Needs https or localhost.
 type Stop = () => void
-type OnCode = (code: string) => void
+type ReadCode = (code: string) => void
+type OnCode = (code: string) => boolean // true when the item went on the bill
 interface Detector { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> }
 interface DetectorClass { new (opts: { formats: string[] }): Detector; getSupportedFormats: () => Promise<string[]> }
 
 const FORMATS = ['ean_13', 'code_128'] // our labels are EAN-13; Code 128 covers supplier tags
-const REPEAT_MS = 1500 // the same code must be out of view this long before it counts again (scan a 2nd piece)
+// The same code must be out of view this long before it counts again. Readers miss frames while a label is held
+// still, so a short gap re-added it; for a 2nd piece, move the camera away and back.
+const REPEAT_MS = 2500
 
 // `live` is false once the dialog closed (or React re-ran the effect): a late start must not grab the video
 // element from the newer one, or that one's play() is interrupted and the scanner reports a broken camera.
-async function startNative(video: HTMLVideoElement, onCode: OnCode, live: () => boolean): Promise<Stop | null> {
+async function startNative(video: HTMLVideoElement, onCode: ReadCode, live: () => boolean): Promise<Stop | null> {
   const Native = (window as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector
   if (!Native || !(await Native.getSupportedFormats()).includes('ean_13')) return null
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
@@ -40,7 +44,7 @@ async function startNative(video: HTMLVideoElement, onCode: OnCode, live: () => 
   return stop
 }
 
-async function startZxing(video: HTMLVideoElement, onCode: OnCode, live: () => boolean): Promise<Stop> {
+async function startZxing(video: HTMLVideoElement, onCode: ReadCode, live: () => boolean): Promise<Stop> {
   const { BrowserMultiFormatOneDReader } = await import('@zxing/browser')
   if (!live()) return () => {} // stopping a late reader would clear the video the current one is using
   const controls = await new BrowserMultiFormatOneDReader().decodeFromConstraints(
@@ -78,7 +82,7 @@ export function CameraScan({ open, onOpenChange, onCode }: { open: boolean; onOp
 function Viewfinder({ onCode }: { onCode: OnCode }) {
   const video = useRef<HTMLVideoElement>(null)
   const latest = useRef(onCode)
-  const [status, setStatus] = useState<{ error?: string; last?: string }>({})
+  const [status, setStatus] = useState<{ error?: string; added?: string }>({})
   useEffect(() => { latest.current = onCode })
 
   useEffect(() => {
@@ -91,9 +95,10 @@ function Viewfinder({ onCode }: { onCode: OnCode }) {
       const again = code === seen.code && now - seen.at < REPEAT_MS
       seen = { code, at: now } // a label held in view keeps refreshing this, so it's added once
       if (again) return
+      if (!latest.current(code)) return // not on the bill (unknown code): the toast says why, no beep
+      beep()
       navigator.vibrate?.(60)
-      setStatus({ last: code })
-      latest.current(code)
+      setStatus({ added: code })
     }
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('The camera needs a secure (https) connection.', 'InsecureError')
@@ -115,7 +120,7 @@ function Viewfinder({ onCode }: { onCode: OnCode }) {
         <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 rounded bg-primary/80 shadow-[0_0_12px] shadow-primary" />
       </div>
       <p role="status" className={status.error ? 'text-sm text-destructive' : 'tabular text-sm text-muted-foreground'}>
-        {status.error ?? (status.last ? `Read ${status.last}` : 'Looking for a barcode…')}
+        {status.error ?? (status.added ? `Added ${status.added} · move the camera away to scan it again` : 'Looking for a barcode…')}
       </p>
     </>
   )
